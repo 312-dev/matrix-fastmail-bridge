@@ -685,6 +685,7 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 			return err
 		}
 		zerolog.Ctx(ctx).Info().Str("portal_id", string(portalID)).Msg("Creating room for VIP")
+		c.syncGhosts(ctx, []*person{p})
 		c.queue(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{
 				Type:           bridgev2.RemoteEventChatResync,

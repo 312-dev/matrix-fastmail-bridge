@@ -19,6 +19,7 @@ package connector
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -34,6 +35,8 @@ type EmailConnector struct {
 	newMailAPI func(token string) MailAPI
 	// maxFileSize is the homeserver's upload limit, set by the bridge.
 	maxFileSize int64
+	// ghostLock serializes ghost profile updates (see ghosts.go).
+	ghostLock sync.Mutex
 }
 
 var (

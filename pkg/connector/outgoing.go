@@ -487,6 +487,7 @@ func (c *EmailClient) submit(ctx context.Context, portal *bridgev2.Portal, d *jm
 	if err != nil {
 		return nil, err
 	}
+	c.claimEmail(ctx, res.EmailID, portal.ID)
 	if res.ThreadID != "" {
 		if err := c.store.putThread(ctx, res.ThreadID, portal.ID); err != nil {
 			zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to record thread")

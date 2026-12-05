@@ -21,7 +21,8 @@ public endpoint is needed.
   who has a room stays in Fastmail, untouched. `sync_scope: all` turns the
   automatic VIP rooms off. Group threads with anyone who has a room get
   their own group room, both as new mail arrives and from recent history
-  (`max_new_group_rooms` new ones per sync, 25 by default).
+  (`max_new_group_rooms` new ones each time the set of people with rooms
+  changes, 25 by default).
 - **Incoming mail.** Quoted history, signatures and legal footers are
   removed; the full original is attached as an `.html` file. The first
   message of each email thread starts with its subject in bold. Real

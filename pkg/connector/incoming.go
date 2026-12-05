@@ -275,6 +275,7 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 	from := firstAddress(e.From)
 	key := c.portalKey(r.portalID)
 	if r.kind == portalKindGroup && (r.newPortal || len(r.joined) > 0) {
+		c.syncGhosts(ctx, c.peopleFromKeys(r.people))
 		c.queue(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{
 				Type:         bridgev2.RemoteEventChatResync,
@@ -287,6 +288,10 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 	}
 	if !r.fromMe {
 		c.refreshSenderName(ctx, e)
+	}
+	if !c.claimEmail(ctx, e.ID, r.portalID) {
+		zerolog.Ctx(ctx).Debug().Str("email_id", e.ID).Msg("Email is already in another room")
+		return
 	}
 	c.queue(&simplevent.Message[*jmap.Email]{
 		EventMeta: simplevent.EventMeta{
@@ -323,11 +328,7 @@ func (c *EmailClient) refreshSenderName(ctx context.Context, e *jmap.Email) {
 	if p.CardID != "" || p.Name == "" {
 		return
 	}
-	ghost, err := c.Main.Bridge.GetGhostByID(ctx, makeUserID(p.primary()))
-	if err != nil || ghost == nil || ghost.Name == p.Name {
-		return
-	}
-	ghost.UpdateInfo(ctx, c.userInfoFor(p))
+	c.syncGhosts(ctx, []*person{p})
 }
 
 // handleBounce attaches a delivery failure to the user's own message
@@ -528,6 +529,7 @@ func (c *EmailClient) portalAddressesChanged(ctx context.Context, portal *bridge
 	if err != nil {
 		return
 	}
+	c.syncGhosts(ctx, []*person{p})
 	c.queue(&simplevent.ChatResync{
 		EventMeta: simplevent.EventMeta{Type: bridgev2.RemoteEventChatResync, PortalKey: portal.PortalKey},
 		ChatInfo:  c.personChatInfo(p, pm.CardID),

@@ -38,6 +38,10 @@ import (
 // keeps a row for every set it has had, so a thread whose CC list grew still
 // finds it.
 //
+// email_room: the one room each email is bridged into. Routing depends on
+// what rooms and threads exist, so the same email can route differently
+// later; the first room to take it keeps it.
+//
 // email_thread: the room each email thread was bridged into, so later mail
 // in the thread follows it there.
 
@@ -63,6 +67,12 @@ func ensureSchema(ctx context.Context, db *dbutil.Database) error {
 			portal_id TEXT NOT NULL,
 			people TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (login_id, group_key)
+		)`,
+		`CREATE TABLE IF NOT EXISTS email_room (
+			login_id TEXT NOT NULL,
+			email_id TEXT NOT NULL,
+			portal_id TEXT NOT NULL,
+			PRIMARY KEY (login_id, email_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS email_thread (
 			login_id TEXT NOT NULL,
@@ -223,4 +233,17 @@ func (s *store) putThread(ctx context.Context, threadID string, portal networkid
 	_, err := s.db.Exec(ctx, `INSERT INTO email_thread (login_id, thread_id, portal_id) VALUES ($1, $2, $3)
 		ON CONFLICT (login_id, thread_id) DO NOTHING`, s.loginID, threadID, string(portal))
 	return err
+}
+
+// claimEmail records portal as the email's room unless it already has one,
+// and reports whether portal is (now) its room.
+func (s *store) claimEmail(ctx context.Context, emailID string, portal networkid.PortalID) (bool, error) {
+	_, err := s.db.Exec(ctx, `INSERT INTO email_room (login_id, email_id, portal_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		s.loginID, emailID, string(portal))
+	if err != nil {
+		return false, err
+	}
+	var owner string
+	err = s.db.QueryRow(ctx, `SELECT portal_id FROM email_room WHERE login_id=$1 AND email_id=$2`, s.loginID, emailID).Scan(&owner)
+	return owner == string(portal), err
 }

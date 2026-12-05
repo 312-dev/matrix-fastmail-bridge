@@ -60,6 +60,12 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   VIP room for a card of only the user's own addresses (a Fastmail identity
   such as a family alias on a VIP card).
 
+- Live fixes (second round): discovery passes serialized and run only when
+  the person-room set changes (`RoomScan` in the login metadata); the
+  `email_room` table gives every email one room (`claimEmail`, also checking
+  bridgev2's message table for mail bridged before it existed); ghost
+  profiles left out of member lists and set by `syncGhosts` under one lock.
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

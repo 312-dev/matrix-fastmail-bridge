@@ -107,6 +107,8 @@ func outgoingFixture(t *testing.T) (*EmailClient, *fakeMail, *fakeOutbox, *bridg
 	c.Main.Bridge = &bridgev2.Bridge{DB: db}
 	out := newFakeOutbox()
 	c.out = out
+	// The test bridge has a database but no ghost machinery.
+	c.syncGhostFunc = func(context.Context, *person) {}
 	portalID := startChat(t, c, "bob@example.net")
 	portal := testPortal(portalID, &PortalMetadata{Kind: portalKindPerson})
 	if err = db.Portal.Insert(ctx, portal.Portal); err != nil {

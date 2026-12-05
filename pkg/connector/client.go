@@ -67,15 +67,19 @@ type EmailClient struct {
 	// sendLock is held while an email is submitted and its id recorded in
 	// sentIDs, so the push handler never mistakes it for new mail.
 	sendLock sync.Mutex
-	sentIDs  map[string]time.Time
+	// roomsLock keeps room creation passes (ensureRooms) one at a time.
+	roomsLock sync.Mutex
+	sentIDs   map[string]time.Time
 
 	// Seams for tests: queue a remote event, persist the login, and mark a
 	// sent email as bounced in its room.
-	queue       func(evt bridgev2.RemoteEvent)
-	uploader    mediaUploader
-	out         outbox
-	saveLogin   func(ctx context.Context)
-	markBounced func(ctx context.Context, emailID, reason string)
+	queue    func(evt bridgev2.RemoteEvent)
+	uploader mediaUploader
+	out      outbox
+	// syncGhostFunc replaces the ghost profile update in tests.
+	syncGhostFunc func(ctx context.Context, p *person)
+	saveLogin     func(ctx context.Context)
+	markBounced   func(ctx context.Context, emailID, reason string)
 }
 
 var (

@@ -136,8 +136,11 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    newest `backfill.initial_batch` emails (within `backfill.max_age`), routes them as live
    mail would, and creates and backfills the group room of each thread that includes a
    bridged person (your own identities left out, BCC and list mail as above). At most
-   `max_new_group_rooms` new rooms per run (default 25), most recently active first; later
-   runs add the rest. Found live: most of some VIPs' mail is family or team threads, so
+   `max_new_group_rooms` new rooms per pass (default 25), most recently active first. A
+   pass runs only when the set of person rooms changes, one at a time, so a start (login
+   plus the first contact sync) or a reconnect does not spend the cap twice. Each email
+   lands in exactly one room: the first room to take it keeps it, and later routing
+   cannot move or copy it. Found live: most of some VIPs' mail is family or team threads, so
    their own rooms were empty while the group rooms never existed.
 8. **Subjects (2026-12-05): set on demand.** Matrix has no per-message subject. Shown as a
    bold first line (`**Subject**` / `<strong>`) on the first message of each email thread,

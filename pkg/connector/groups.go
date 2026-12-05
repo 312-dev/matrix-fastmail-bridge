@@ -22,13 +22,15 @@ package connector
 // login and when the people with rooms change, the bridge reads each person
 // room's newest backfill.initial_batch emails (within backfill.max_age),
 // routes them exactly as live mail, and creates the group rooms they would
-// have gone to, newest activity first, at most max_new_group_rooms per run.
+// have gone to, newest activity first, at most max_new_group_rooms per pass.
+// A pass runs when the set of person rooms changes (see ensureRooms).
 // bridgev2 then backfills each new room like any other.
 
 import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -121,6 +123,11 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 		zerolog.Ctx(ctx).Info().Int("found", len(groups)).Int("limit", limit).Msg("More past group threads than max_new_group_rooms; the rest follow on later syncs")
 		groups = groups[:limit]
 	}
+	var everyone []*person
+	for _, g := range groups {
+		everyone = append(everyone, c.peopleFromKeys(g.people)...)
+	}
+	c.syncGhosts(ctx, everyone)
 	for _, g := range groups {
 		portalID := groupPortalID(g.people)
 		if err = c.store.putGroup(ctx, portalID, g.people); err != nil {
@@ -141,10 +148,33 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 }
 
 // ensureRooms creates the rooms a sync calls for: VIPs' rooms, then the
-// group rooms of past threads with anyone who has a room.
+// group rooms of past threads with anyone who has a room. Passes run one at
+// a time, and discovery runs only when the set of person rooms differs from
+// the last pass's (saved with the login), so the passes of one start (login,
+// then the first contact sync) and every reconnect do not each spend
+// max_new_group_rooms.
 func (c *EmailClient) ensureRooms(ctx context.Context) error {
+	c.roomsLock.Lock()
+	defer c.roomsLock.Unlock()
 	if err := c.ensureVIPRooms(ctx); err != nil {
 		return err
 	}
-	return c.discoverGroupRooms(ctx)
+	portals, err := c.store.personPortals(ctx)
+	if err != nil {
+		return err
+	}
+	parts := make([]string, len(portals))
+	for i, p := range portals {
+		parts[i] = string(p)
+	}
+	scan := strings.Join(parts, "\n")
+	if scan == c.meta().RoomScan {
+		return nil
+	}
+	if err = c.discoverGroupRooms(ctx); err != nil {
+		return err
+	}
+	c.meta().RoomScan = scan
+	c.saveLogin(ctx)
+	return nil
 }

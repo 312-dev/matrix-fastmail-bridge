@@ -32,6 +32,9 @@ type UserLoginMetadata struct {
 	// When EmailState was last advanced (unix ms), for the catch-up query
 	// when Fastmail can no longer compute changes from it.
 	LastSync int64 `json:"last_sync,omitempty"`
+	// The set of person rooms the last group discovery pass ran for; a
+	// pass runs again only when it changes.
+	RoomScan string `json:"room_scan,omitempty"`
 }
 
 type GhostMetadata struct {

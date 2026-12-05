@@ -37,12 +37,13 @@ attach_original: true
 # Email with several other people goes to its own group room. When false it
 # goes to the sender's own chat, and replies there go to the sender only.
 bridge_group_threads: true
-# At login and when the people with rooms change, past group threads that
-# include someone with a room (within the backfill window: the newest
-# backfill.initial_batch emails per person, and backfill.max_age) get their
-# group rooms, at most this many new ones per sync, most recently active
-# first. Later syncs add more. 0 leaves past group threads alone; new mail
-# still creates group rooms.
+# When the set of people with rooms changes (including the first login),
+# past group threads that include someone with a room (within the backfill
+# window: the newest backfill.initial_batch emails per person, and
+# backfill.max_age) get their group rooms: at most this many new ones per
+# change, most recently active first. Restarts and reconnects do not add
+# more. 0 leaves past group threads alone; new mail still creates group
+# rooms.
 max_new_group_rooms: 25
 
 # Images shown inline in the email body (cid: or inline disposition) smaller

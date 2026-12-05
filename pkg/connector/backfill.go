@@ -152,7 +152,7 @@ func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMe
 			if err != nil {
 				return nil, err
 			}
-			if r == nil || r.portalID != portal.ID {
+			if r == nil || r.portalID != portal.ID || !c.claimEmail(ctx, e.ID, portal.ID) {
 				continue
 			}
 			if err = c.recordRoute(ctx, e, r); err != nil {

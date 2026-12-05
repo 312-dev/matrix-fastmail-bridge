@@ -92,7 +92,6 @@ func (c *EmailClient) personChatInfo(p *person, cardID string) *bridgev2.ChatInf
 				ghostID: {
 					EventSender: bridgev2.EventSender{Sender: ghostID},
 					Membership:  event.MembershipJoin,
-					UserInfo:    c.userInfoFor(p),
 				},
 			},
 		},
@@ -129,7 +128,6 @@ func (c *EmailClient) groupChatInfo(people []string) *bridgev2.ChatInfo {
 		members[ghostID] = bridgev2.ChatMember{
 			EventSender: bridgev2.EventSender{Sender: ghostID},
 			Membership:  event.MembershipJoin,
-			UserInfo:    c.userInfoFor(p),
 		}
 		names = append(names, shortName(p))
 	}
