@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -60,6 +61,7 @@ func ensureSchema(ctx context.Context, db *dbutil.Database) error {
 			login_id TEXT NOT NULL,
 			group_key TEXT NOT NULL,
 			portal_id TEXT NOT NULL,
+			people TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (login_id, group_key)
 		)`,
 		`CREATE TABLE IF NOT EXISTS email_thread (
@@ -167,10 +169,24 @@ func (s *store) portalForGroup(ctx context.Context, key string) (networkid.Porta
 	return networkid.PortalID(portal), err
 }
 
-func (s *store) putGroup(ctx context.Context, key string, portal networkid.PortalID) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO email_group (login_id, group_key, portal_id) VALUES ($1, $2, $3)
-		ON CONFLICT (login_id, group_key) DO UPDATE SET portal_id=excluded.portal_id`, s.loginID, key, string(portal))
+// putGroup records that people (person keys) map to portal. The newest row
+// of a portal holds its current people.
+func (s *store) putGroup(ctx context.Context, portal networkid.PortalID, people []string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO email_group (login_id, group_key, portal_id, people) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (login_id, group_key) DO UPDATE SET portal_id=excluded.portal_id, people=excluded.people`,
+		s.loginID, groupKey(people), string(portal), strings.Join(people, "\n"))
 	return err
+}
+
+// groupPeople is the current set of people in a group room.
+func (s *store) groupPeople(ctx context.Context, portal networkid.PortalID) ([]string, error) {
+	var people string
+	err := s.db.QueryRow(ctx, `SELECT people FROM email_group WHERE login_id=$1 AND portal_id=$2 ORDER BY rowid DESC LIMIT 1`,
+		s.loginID, string(portal)).Scan(&people)
+	if errors.Is(err, sql.ErrNoRows) || people == "" {
+		return nil, nil
+	}
+	return strings.Split(people, "\n"), err
 }
 
 func (s *store) portalForThread(ctx context.Context, threadID string) (networkid.PortalID, error) {

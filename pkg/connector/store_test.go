@@ -62,13 +62,21 @@ func TestAddressBelongsToOneRoom(t *testing.T) {
 func TestGroupAndThreadLookups(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	key := groupKey([]string{"card:C1", "mailto:bob@example.com"})
-	if key != groupKey([]string{"mailto:bob@example.com", "card:C1"}) {
+	key := groupKey([]string{"card:C1", "mailto:bob@example.net"})
+	if key != groupKey([]string{"mailto:bob@example.net", "card:C1"}) {
 		t.Error("group key depends on order")
 	}
-	_ = s.putGroup(ctx, key, "group:x")
+	_ = s.putGroup(ctx, "group:x", []string{"card:C1", "mailto:bob@example.net"})
 	if p, _ := s.portalForGroup(ctx, key); p != "group:x" {
 		t.Errorf("group lookup %q", p)
+	}
+	grown := []string{"card:C1", "mailto:bob@example.net", "mailto:dave@example.net"}
+	_ = s.putGroup(ctx, "group:x", grown)
+	if p, _ := s.portalForGroup(ctx, key); p != "group:x" {
+		t.Errorf("old set lost its room: %q", p)
+	}
+	if people, _ := s.groupPeople(ctx, "group:x"); len(people) != 3 {
+		t.Errorf("current people %v", people)
 	}
 	_ = s.putThread(ctx, "T1", "group:x")
 	_ = s.putThread(ctx, "T1", "card:C1")

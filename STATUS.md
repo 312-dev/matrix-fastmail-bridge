@@ -20,9 +20,19 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   and create_dm), `chatinfo.go` (person and group rooms, quiet
   notifications), `capabilities.go`.
 
+- Step 3, incoming: `pkg/mailbody` (quote, signature and legal footer
+  stripping, Matrix-safe HTML, layout tables unwrapped; samples in
+  `pkg/mailbody/testdata`), `route.go` (person, BCC, group, list mail,
+  thread continuity with newly CC'd people), `convert.go` (cleaned body,
+  bold subject plus `net.graysons.email.subject` on the first message of a
+  thread, attachment filter, too-large note, original .html, auto-replies as
+  notices), `incoming.go` (EventSource loop with backoff, Email/changes with
+  catch-up by date when the state is too old, bounces marked on the user's
+  message, contact card sync).
+
 ## Next
 
-- Step 3, incoming. `stubs.go` holds placeholders that later steps replace;
+- Step 4, backfill. `stubs.go` holds placeholders that later steps replace;
   delete it when empty.
 
 ## Blocked

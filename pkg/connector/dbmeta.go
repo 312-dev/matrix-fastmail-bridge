@@ -29,6 +29,9 @@ type UserLoginMetadata struct {
 	// JMAP state strings the next /changes call starts from.
 	EmailState string `json:"email_state,omitempty"`
 	CardState  string `json:"card_state,omitempty"`
+	// When EmailState was last advanced (unix ms), for the catch-up query
+	// when Fastmail can no longer compute changes from it.
+	LastSync int64 `json:"last_sync,omitempty"`
 }
 
 type GhostMetadata struct {

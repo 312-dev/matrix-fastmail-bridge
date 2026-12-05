@@ -64,6 +64,16 @@ type EmailClient struct {
 	syncLock sync.Mutex
 
 	pending *pendingQueue
+	// sendLock is held while an email is submitted and its id recorded in
+	// sentIDs, so the push handler never mistakes it for new mail.
+	sendLock sync.Mutex
+	sentIDs  map[string]time.Time
+
+	// Seams for tests: queue a remote event, persist the login, and mark a
+	// sent email as bounced in its room.
+	queue       func(evt bridgev2.RemoteEvent)
+	saveLogin   func(ctx context.Context)
+	markBounced func(ctx context.Context, emailID, reason string)
 }
 
 var (
@@ -90,6 +100,14 @@ func (ec *EmailConnector) newClient(login *bridgev2.UserLogin, api MailAPI) *Ema
 		c.store = &store{db: ec.Bridge.DB.Database, loginID: string(login.ID)}
 	}
 	c.pending = newPendingQueue(c)
+	c.sentIDs = map[string]time.Time{}
+	c.queue = func(evt bridgev2.RemoteEvent) { login.QueueRemoteEvent(evt) }
+	c.saveLogin = func(ctx context.Context) {
+		if err := login.Save(ctx); err != nil {
+			login.Log.Err(err).Msg("Failed to save login state")
+		}
+	}
+	c.markBounced = c.markBouncedInRoom
 	return c
 }
 

@@ -155,6 +155,14 @@ func matchFilter(e *jmap.Email, filter any) bool {
 		if fl.Before != nil && !e.ReceivedAt.Before(*fl.Before) {
 			return false
 		}
+		if len(fl.Header) == 2 {
+			if !strings.EqualFold(fl.Header[0], "Message-ID") {
+				panic("fake: only Message-ID header filters")
+			}
+			if len(e.MessageID) == 0 || !strings.Contains("<"+e.MessageID[0]+">", fl.Header[1]) {
+				return false
+			}
+		}
 		if fl.NotKeyword != "" && e.Keywords[fl.NotKeyword] {
 			return false
 		}
