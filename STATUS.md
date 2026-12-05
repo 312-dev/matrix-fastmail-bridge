@@ -13,9 +13,16 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   Contacts scopes; `MailAPI` interface with an in-memory fake
   (`fake_test.go`); bridge tables in `store.go`.
 
+- Step 2, people: `people.go` (directory of contact cards, person = card
+  or bare address, ghost `mailto:<primary>`, identifiers mailto:/tel:, names
+  and card photos, opt-in Gravatar, card edits moving addresses, add/remove
+  writing the card), `contacts.go` (contact list, search, ResolveIdentifier
+  and create_dm), `chatinfo.go` (person and group rooms, quiet
+  notifications), `capabilities.go`.
+
 ## Next
 
-- Step 2, people. `stubs.go` holds placeholders that later steps replace;
+- Step 3, incoming. `stubs.go` holds placeholders that later steps replace;
   delete it when empty.
 
 ## Blocked

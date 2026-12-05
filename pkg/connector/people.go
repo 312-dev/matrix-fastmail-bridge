@@ -1,0 +1,623 @@
+package connector
+
+// People (rulings 1, 1a, 13, 15). A person is a Fastmail contact card, or
+// one bare address when there is no card. The card is the source of truth
+// for which addresses belong to someone: its addresses fold into their one
+// room, edits to the card anywhere move addresses in or out of the room, and
+// addresses added through the bridge are written to the card.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+
+	"go.mau.fi/util/ptr"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+)
+
+var (
+	errUnknownPerson  = errors.New("no contact card has that phone number")
+	errBadIdentifier  = errors.New("not an email address or phone number")
+	errOwnAddress     = errors.New("that is one of your own addresses")
+	errAlreadyPresent = errors.New("that address is already in this chat")
+	errLastAddress    = errors.New("a chat needs at least one address")
+	errNotInChat      = errors.New("that address is not in this chat")
+)
+
+type person struct {
+	// Key is personKey: "card:<id>" or "mailto:<address>".
+	Key    string
+	CardID string
+	// Emails are normalized, most preferred first.
+	Emails []string
+	Phones []string
+	// Name is the card's name, else the display name the mail came with.
+	Name string
+	card *jmap.Card
+}
+
+func (p *person) primary() string {
+	if len(p.Emails) == 0 {
+		return ""
+	}
+	return p.Emails[0]
+}
+
+// directory caches the account's contact cards, indexed by address and
+// phone number.
+type directory struct {
+	lock      sync.RWMutex
+	cards     map[string]*jmap.Card
+	byAddress map[string]string
+	byPhone   map[string]string
+}
+
+func newDirectory() *directory {
+	return &directory{cards: map[string]*jmap.Card{}, byAddress: map[string]string{}, byPhone: map[string]string{}}
+}
+
+func (d *directory) replace(cards []jmap.Card) {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+	d.cards = map[string]*jmap.Card{}
+	d.byAddress = map[string]string{}
+	d.byPhone = map[string]string{}
+	for i := range cards {
+		d.putLocked(&cards[i])
+	}
+}
+
+func (d *directory) putLocked(card *jmap.Card) {
+	d.cards[card.ID] = card
+	for _, a := range card.EmailAddresses() {
+		if n := normalizeAddress(a); n != "" {
+			if _, taken := d.byAddress[n]; !taken {
+				d.byAddress[n] = card.ID
+			}
+		}
+	}
+	for _, p := range card.PhoneNumbers() {
+		if t := telURI(p); t != "" {
+			d.byPhone[t] = card.ID
+		}
+	}
+}
+
+// update applies changed and destroyed cards.
+func (d *directory) update(changed []jmap.Card, destroyed []string) {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+	for _, id := range destroyed {
+		delete(d.cards, id)
+	}
+	for i := range changed {
+		d.cards[changed[i].ID] = &changed[i]
+	}
+	all := make([]*jmap.Card, 0, len(d.cards))
+	for _, c := range d.cards {
+		all = append(all, c)
+	}
+	d.byAddress = map[string]string{}
+	d.byPhone = map[string]string{}
+	for _, c := range all {
+		d.putLocked(c)
+	}
+}
+
+func (d *directory) card(id string) *jmap.Card {
+	d.lock.RLock()
+	defer d.lock.RUnlock()
+	return d.cards[id]
+}
+
+func fromCard(card *jmap.Card) *person {
+	p := &person{Key: personKey(card.ID, ""), CardID: card.ID, Name: card.FullName(), card: card}
+	for _, a := range card.EmailAddresses() {
+		if n := normalizeAddress(a); n != "" && !containsString(p.Emails, n) {
+			p.Emails = append(p.Emails, n)
+		}
+	}
+	for _, ph := range card.PhoneNumbers() {
+		if t := telURI(ph); t != "" && !containsString(p.Phones, t) {
+			p.Phones = append(p.Phones, t)
+		}
+	}
+	return p
+}
+
+// personFor is whoever address belongs to. displayName is the name the mail
+// came with, used when there is no card.
+func (d *directory) personFor(address, displayName string) *person {
+	address = normalizeAddress(address)
+	d.lock.RLock()
+	card := d.cards[d.byAddress[address]]
+	d.lock.RUnlock()
+	if card != nil {
+		p := fromCard(card)
+		if p.Name == "" {
+			p.Name = displayName
+		}
+		return p
+	}
+	return &person{Key: personKey("", address), Emails: []string{address}, Name: strings.TrimSpace(displayName)}
+}
+
+func (d *directory) personForPhone(tel string) *person {
+	d.lock.RLock()
+	card := d.cards[d.byPhone[tel]]
+	d.lock.RUnlock()
+	if card == nil {
+		return nil
+	}
+	return fromCard(card)
+}
+
+// search lists the people on cards with at least one address whose name,
+// addresses or phone numbers contain query (case-insensitive). An empty
+// query lists them all.
+func (d *directory) search(query string) []*person {
+	query = strings.ToLower(strings.TrimSpace(query))
+	digits := onlyDigits(query)
+	d.lock.RLock()
+	cards := make([]*jmap.Card, 0, len(d.cards))
+	for _, c := range d.cards {
+		cards = append(cards, c)
+	}
+	d.lock.RUnlock()
+	var out []*person
+	for _, card := range cards {
+		p := fromCard(card)
+		if len(p.Emails) == 0 {
+			continue
+		}
+		if query == "" || strings.Contains(strings.ToLower(p.Name), query) || matchesAny(p.Emails, query) ||
+			(len(digits) >= 3 && matchesAny(p.Phones, digits)) {
+			out = append(out, p)
+		}
+	}
+	sortPeople(out)
+	return out
+}
+
+func looksLikePhone(s string) bool {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "tel:")
+	return strings.Trim(s, "+0123456789 -().") == "" && onlyDigits(s) != ""
+}
+
+func sortPeople(people []*person) {
+	sort.Slice(people, func(i, j int) bool {
+		a, b := strings.ToLower(people[i].Name), strings.ToLower(people[j].Name)
+		if a != b {
+			return a < b
+		}
+		return people[i].primary() < people[j].primary()
+	})
+}
+
+func matchesAny(list []string, q string) bool {
+	for _, s := range list {
+		if strings.Contains(s, q) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func onlyDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// telURI turns a phone number as written on a card into a tel: URI: a leading
+// + is kept and everything but digits dropped. Without a + the number stays
+// local; the bridge does not guess a country.
+func telURI(s string) string {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "tel:"))
+	digits := onlyDigits(s)
+	if len(digits) < 3 {
+		return ""
+	}
+	if strings.HasPrefix(s, "+") {
+		return "tel:+" + digits
+	}
+	return "tel:" + digits
+}
+
+// loadCards replaces the directory with every card on the account and
+// records the state for later ContactCard/changes calls.
+func (c *EmailClient) loadCards(ctx context.Context) error {
+	cards, state, err := c.API.GetCards(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to fetch contact cards: %w", err)
+	}
+	c.dir.replace(cards)
+	c.meta().CardState = state
+	return nil
+}
+
+// ghostIDFor names the ghost for whoever address belongs to: their card's
+// primary address, else the address itself.
+func (c *EmailClient) ghostIDFor(address string) networkid.UserID {
+	return makeUserID(c.dir.personFor(address, "").primary())
+}
+
+func (c *EmailClient) userInfoFor(p *person) *bridgev2.UserInfo {
+	name := p.Name
+	if name == "" {
+		name = p.primary()
+	}
+	info := &bridgev2.UserInfo{
+		Name:  ptr.Ptr(name),
+		IsBot: ptr.Ptr(false),
+	}
+	for _, e := range p.Emails {
+		info.Identifiers = append(info.Identifiers, mailtoURI(e))
+	}
+	info.Identifiers = append(info.Identifiers, p.Phones...)
+	if p.card != nil {
+		info.Avatar = c.cardAvatar(p.card)
+	}
+	if info.Avatar == nil && c.Main.Config.RemoteAvatarLookup && p.primary() != "" {
+		info.Avatar = c.gravatar(p.primary())
+	}
+	cardID := p.CardID
+	info.ExtraUpdates = func(ctx context.Context, ghost *bridgev2.Ghost) bool {
+		meta := ghost.Metadata.(*GhostMetadata)
+		if meta.CardID != cardID {
+			meta.CardID = cardID
+			return true
+		}
+		return false
+	}
+	return info
+}
+
+// cardAvatar is the card's photo: a blob on the account, a data: URI, or a
+// web URL. A card without one gets no avatar, so clients show initials.
+func (c *EmailClient) cardAvatar(card *jmap.Card) *bridgev2.Avatar {
+	if blobID, mediaType := card.PhotoBlob(); blobID != "" {
+		return &bridgev2.Avatar{
+			ID: networkid.AvatarID("blob:" + blobID),
+			Get: func(ctx context.Context) ([]byte, error) {
+				return c.API.Download(ctx, blobID, mediaType, "photo")
+			},
+		}
+	}
+	uri := card.PhotoURI()
+	switch {
+	case strings.HasPrefix(uri, "data:"):
+		sum := sha256.Sum256([]byte(uri))
+		return &bridgev2.Avatar{
+			ID:  networkid.AvatarID("data:" + hex.EncodeToString(sum[:8])),
+			Get: func(ctx context.Context) ([]byte, error) { return decodeDataURI(uri) },
+		}
+	case strings.HasPrefix(uri, "https://"):
+		return &bridgev2.Avatar{
+			ID:  networkid.AvatarID(uri),
+			Get: func(ctx context.Context) ([]byte, error) { return c.Main.httpGet(ctx, uri) },
+		}
+	}
+	return nil
+}
+
+func decodeDataURI(uri string) ([]byte, error) {
+	meta, data, ok := strings.Cut(strings.TrimPrefix(uri, "data:"), ",")
+	if !ok {
+		return nil, errors.New("malformed data: URI")
+	}
+	if strings.HasSuffix(meta, ";base64") {
+		return base64.StdEncoding.DecodeString(data)
+	}
+	return []byte(data), nil
+}
+
+// gravatar is the opt-in remote lookup (remote_avatar_lookup). Gravatar
+// answers 404 for addresses without a picture, which leaves the ghost
+// without an avatar.
+func (c *EmailClient) gravatar(address string) *bridgev2.Avatar {
+	sum := sha256.Sum256([]byte(normalizeAddress(address)))
+	hash := hex.EncodeToString(sum[:])
+	u := "https://www.gravatar.com/avatar/" + hash + "?d=404&s=512"
+	return &bridgev2.Avatar{
+		ID:  networkid.AvatarID("gravatar:" + hash),
+		Get: func(ctx context.Context) ([]byte, error) { return c.Main.httpGet(ctx, u) },
+	}
+}
+
+func (ec *EmailConnector) httpGet(ctx context.Context, u string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := ec.http
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, u)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+}
+
+func (c *EmailClient) GetUserInfo(ctx context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	address := addressFromUserID(ghost.ID)
+	if address == "" {
+		return nil, fmt.Errorf("ghost id %q is not a mailto: address", ghost.ID)
+	}
+	return c.userInfoFor(c.dir.personFor(address, ghost.Name)), nil
+}
+
+// resolvePerson reads a start-chat identifier: an address (bare, mailto: or
+// "Name <address>") or a phone number on one of the user's cards.
+func (c *EmailClient) resolvePerson(identifier string) (*person, error) {
+	identifier = strings.TrimSpace(identifier)
+	if address := normalizeAddress(identifier); address != "" {
+		if c.isMine(address) {
+			return nil, errOwnAddress
+		}
+		name := ""
+		if i := strings.Index(identifier, "<"); i > 0 {
+			name = strings.Trim(strings.TrimSpace(identifier[:i]), `"`)
+		}
+		return c.dir.personFor(address, name), nil
+	}
+	if tel := telURI(identifier); tel != "" && looksLikePhone(identifier) {
+		if p := c.dir.personForPhone(tel); p != nil && len(p.Emails) > 0 {
+			return p, nil
+		}
+		return nil, errUnknownPerson
+	}
+	return nil, errBadIdentifier
+}
+
+// existingPersonPortal is the room already holding any of p's addresses.
+func (c *EmailClient) existingPersonPortal(ctx context.Context, p *person) (networkid.PortalID, error) {
+	for _, a := range p.Emails {
+		id, err := c.store.portalForAddress(ctx, a)
+		if err != nil || id != "" {
+			return id, err
+		}
+	}
+	return "", nil
+}
+
+// preparePersonPortal finds or names p's room and records its addresses
+// (ruling 1): every address on the card, or the one bare address. An
+// address already in another person's room stays there.
+func (c *EmailClient) preparePersonPortal(ctx context.Context, p *person) (networkid.PortalID, *PortalMetadata, error) {
+	portalID, err := c.existingPersonPortal(ctx, p)
+	if err != nil {
+		return "", nil, err
+	}
+	if portalID == "" {
+		if p.CardID != "" {
+			portalID = cardPortalID(p.CardID)
+		} else {
+			portalID = addrPortalID(p.primary())
+		}
+	}
+	meta := &PortalMetadata{Kind: portalKindPerson, CardID: p.CardID}
+	source := sourceSeen
+	if p.CardID != "" {
+		source = sourceCard
+	}
+	for _, a := range p.Emails {
+		if err = c.store.putAddress(ctx, portalID, a, source); err != nil && !errors.Is(err, errAddressTaken) {
+			return "", nil, err
+		}
+	}
+	return portalID, meta, nil
+}
+
+// applyCardToPortal brings a person room's addresses in line with its card
+// after an edit anywhere (ruling 1a). card nil means the card was deleted:
+// the room keeps its addresses as seen ones. Reports whether anything moved.
+func (c *EmailClient) applyCardToPortal(ctx context.Context, portalID networkid.PortalID, meta *PortalMetadata, card *jmap.Card) (bool, error) {
+	rows, err := c.store.addresses(ctx, portalID)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+	if card == nil {
+		for _, r := range rows {
+			if r.Source != sourceSeen {
+				if err = c.store.putAddress(ctx, portalID, r.Address, sourceSeen); err != nil {
+					return changed, err
+				}
+				changed = true
+			}
+		}
+		if meta.CardID != "" {
+			meta.CardID = ""
+			changed = true
+		}
+		return changed, nil
+	}
+	onCard := fromCard(card).Emails
+	for _, r := range rows {
+		inCard := containsString(onCard, r.Address)
+		switch {
+		case !inCard && r.Source != sourceSeen:
+			if err = c.store.deleteAddress(ctx, portalID, r.Address); err != nil {
+				return changed, err
+			}
+			changed = true
+		case inCard && r.Source == sourceSeen:
+			if err = c.store.putAddress(ctx, portalID, r.Address, sourceCard); err != nil {
+				return changed, err
+			}
+			changed = true
+		}
+	}
+	for _, a := range onCard {
+		if !containsAddressRow(rows, a) {
+			err = c.store.putAddress(ctx, portalID, a, sourceCard)
+			if errors.Is(err, errAddressTaken) {
+				continue
+			} else if err != nil {
+				return changed, err
+			}
+			changed = true
+		}
+	}
+	if meta.CardID != card.ID {
+		meta.CardID = card.ID
+		changed = true
+	}
+	return changed, nil
+}
+
+func containsAddressRow(rows []addressRow, address string) bool {
+	for _, r := range rows {
+		if r.Address == address {
+			return true
+		}
+	}
+	return false
+}
+
+// addTheirAddress adds an address to a person room and writes it to the
+// card, creating a card from the room's addresses when there is none
+// (ruling 1a).
+func (c *EmailClient) addTheirAddress(ctx context.Context, portalID networkid.PortalID, meta *PortalMetadata, address string) error {
+	address = normalizeAddress(address)
+	if address == "" {
+		return errBadIdentifier
+	}
+	if c.isMine(address) {
+		return errOwnAddress
+	}
+	current, err := c.store.portalForAddress(ctx, address)
+	if err != nil {
+		return err
+	} else if current == portalID {
+		return errAlreadyPresent
+	} else if current != "" {
+		return errAddressTaken
+	}
+	rows, err := c.store.addresses(ctx, portalID)
+	if err != nil {
+		return err
+	}
+	if card := c.dir.card(meta.CardID); card != nil {
+		if card.EmailKey(address) == "" {
+			sum := sha256.Sum256([]byte(address))
+			key := "bridge" + hex.EncodeToString(sum[:6])
+			if err = c.API.UpdateCard(ctx, card.ID, jmap.PatchObject{
+				"emails/" + key: map[string]any{"@type": "EmailAddress", "address": address},
+			}); err != nil {
+				return fmt.Errorf("failed to add the address to the contact card: %w", err)
+			}
+			updated := *card
+			updated.Emails = map[string]jmap.CardEmail{key: {Address: address}}
+			for k, v := range card.Emails {
+				updated.Emails[k] = v
+			}
+			c.dir.update([]jmap.Card{updated}, nil)
+		}
+	} else {
+		book, err := c.API.DefaultAddressBook(ctx)
+		if err != nil {
+			return err
+		}
+		var addresses []string
+		for _, r := range rows {
+			addresses = append(addresses, r.Address)
+		}
+		addresses = append(addresses, address)
+		name := c.portalPersonName(ctx, portalID)
+		cardID, err := c.API.CreateCard(ctx, book, name, addresses)
+		if err != nil {
+			return fmt.Errorf("failed to create a contact card: %w", err)
+		}
+		meta.CardID = cardID
+		for _, r := range rows {
+			if err = c.store.putAddress(ctx, portalID, r.Address, sourceCard); err != nil {
+				return err
+			}
+		}
+		if cards, _, err := c.API.GetCards(ctx, []string{cardID}); err == nil {
+			c.dir.update(cards, nil)
+		}
+	}
+	return c.store.putAddress(ctx, portalID, address, sourceAdded)
+}
+
+// removeTheirAddress takes an address out of a person room and off its card.
+// The last address cannot be removed.
+func (c *EmailClient) removeTheirAddress(ctx context.Context, portalID networkid.PortalID, meta *PortalMetadata, address string) error {
+	address = normalizeAddress(address)
+	rows, err := c.store.addresses(ctx, portalID)
+	if err != nil {
+		return err
+	}
+	if !containsAddressRow(rows, address) {
+		return errNotInChat
+	}
+	if len(rows) == 1 {
+		return errLastAddress
+	}
+	if card := c.dir.card(meta.CardID); card != nil {
+		if key := card.EmailKey(address); key != "" {
+			if err = c.API.UpdateCard(ctx, card.ID, jmap.PatchObject{"emails/" + key: nil}); err != nil {
+				return fmt.Errorf("failed to remove the address from the contact card: %w", err)
+			}
+			updated := *card
+			updated.Emails = map[string]jmap.CardEmail{}
+			for k, v := range card.Emails {
+				if k != key {
+					updated.Emails[k] = v
+				}
+			}
+			c.dir.update([]jmap.Card{updated}, nil)
+		}
+	}
+	return c.store.deleteAddress(ctx, portalID, address)
+}
+
+// portalPersonName is the name of the person in a room without a card: the
+// ghost's display name when the bridge has one, else "".
+func (c *EmailClient) portalPersonName(ctx context.Context, portalID networkid.PortalID) string {
+	if c.Main.Bridge == nil {
+		return ""
+	}
+	portal, err := c.Main.Bridge.GetExistingPortalByKey(ctx, networkid.PortalKey{ID: portalID, Receiver: c.UserLogin.ID})
+	if err != nil || portal == nil || portal.OtherUserID == "" {
+		return ""
+	}
+	ghost, err := c.Main.Bridge.GetGhostByID(ctx, portal.OtherUserID)
+	if err != nil || ghost == nil || ghost.Name == addressFromUserID(ghost.ID) {
+		return ""
+	}
+	return ghost.Name
+}

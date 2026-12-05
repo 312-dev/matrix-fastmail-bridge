@@ -23,17 +23,9 @@ import (
 	"errors"
 
 	"maunium.net/go/mautrix/bridgev2"
-	"maunium.net/go/mautrix/bridgev2/networkid"
-	"maunium.net/go/mautrix/event"
 )
 
 var errNotYet = errors.New("not implemented yet")
-
-type directory struct{}
-
-func newDirectory() *directory                                    { return &directory{} }
-func (c *EmailClient) loadCards(ctx context.Context) error        { return nil }
-func (c *EmailClient) ghostIDFor(address string) networkid.UserID { return makeUserID(address) }
 
 type pendingQueue struct{}
 
@@ -45,24 +37,6 @@ func (ec *EmailConnector) registerCommands()        {}
 func (ec *EmailConnector) registerProvisioning()    {}
 func (ec *EmailConnector) registerMatrixHandlers()  {}
 
-func (c *EmailClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
-	return nil, errNotYet
-}
-
-func (c *EmailClient) GetUserInfo(ctx context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
-	return nil, errNotYet
-}
-
-func (c *EmailClient) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
-	return &event.RoomFeatures{}
-}
-
 func (c *EmailClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
 	return nil, errNotYet
 }
-
-func (ec *EmailConnector) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
-	return &bridgev2.NetworkGeneralCapabilities{}
-}
-
-func (ec *EmailConnector) GetBridgeInfoVersion() (info, caps int) { return 1, 1 }
