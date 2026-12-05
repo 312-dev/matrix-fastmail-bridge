@@ -37,9 +37,23 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   pages through the backfill queue with a JMAP anchor cursor, `max_age`,
   Trash and Spam skipped, only mail that routes to the room).
 
+- Step 5, outgoing: `outgoing.go` (per-room cooldown queue with ⏳, rows
+  under `pending:` ids so edits and deletes change the waiting email,
+  restored after a restart; threading per ruling 5; send-from per ruling 6;
+  attachments; edits after send refused or sent as corrections; deletes move
+  sent mail to Trash; reactions accepted and dropped), `commands.go`
+  (`send-now`, `cancel`, `subject`, `send-from`, `forward`).
+- Deployable: `./build.sh` builds; `-e` writes the config and `-g` the
+  registration (checked by hand: appservice id `fastmail`, bot
+  `@fastmailbot`, ghosts `@fastmail_.*`). The Docker image was not built
+  here (no Docker access on this machine).
+
 ## Next
 
-- Step 5, outgoing. `stubs.go` holds placeholders that later steps replace;
+- Step 6: Fastmail changes to existing mail (read state, flags as pins,
+  deletes) in `handleUpdated`/`handleDestroyed`, Matrix read receipts and
+  pins to Fastmail, the identifiers state event and provisioning endpoints
+  (ruling 17) with docs/identifiers.md. Placeholders are in `stubs.go`. `stubs.go` holds placeholders that later steps replace;
   delete it when empty.
 
 ## Blocked

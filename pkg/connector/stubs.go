@@ -20,30 +20,13 @@ package connector
 
 import (
 	"context"
-	"errors"
 
 	"maunium.net/go/mautrix/bridgev2"
-
-	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
-var errNotYet = errors.New("not implemented yet")
+func (ec *EmailConnector) registerProvisioning()   {}
+func (ec *EmailConnector) registerMatrixHandlers() {}
 
-type pendingQueue struct{}
-
-func newPendingQueue(c *EmailClient) *pendingQueue  { return &pendingQueue{} }
-func (q *pendingQueue) restore(ctx context.Context) {}
-func (q *pendingQueue) stopTimers()                 {}
-func (ec *EmailConnector) registerCommands()        {}
-func (ec *EmailConnector) registerProvisioning()    {}
-func (ec *EmailConnector) registerMatrixHandlers()  {}
-
-func (c *EmailClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
-	return nil, errNotYet
-}
-
-func (c *EmailClient) observeLive(ctx context.Context, portal *bridgev2.Portal, e *jmap.Email, r *route) {
-}
 func (c *EmailClient) handleUpdated(ctx context.Context, ids []string) error           { return nil }
 func (c *EmailClient) handleDestroyed(ctx context.Context, ids []string) error         { return nil }
 func (c *EmailClient) publishIdentifiers(ctx context.Context, portal *bridgev2.Portal) {}

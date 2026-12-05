@@ -141,3 +141,14 @@ func TestFirstInThread(t *testing.T) {
 		t.Errorf("firsts %v", firsts)
 	}
 }
+
+func TestObserveLiveRecordsAddresses(t *testing.T) {
+	c, _ := newTestClient(t)
+	portal := testPortal("mailto:bob@example.net", &PortalMetadata{Kind: portalKindPerson})
+	e := mkEmail("M1", "T1", "bob@work.example.net", []string{"alias@example.org"}, nil)
+	c.observeLive(context.Background(), portal, e, &route{})
+	pm := portal.Metadata.(*PortalMetadata)
+	if pm.TheirLast != "bob@work.example.net" || pm.Addressed != "alias@example.org" {
+		t.Errorf("meta %+v", pm)
+	}
+}

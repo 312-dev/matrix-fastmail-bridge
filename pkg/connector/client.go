@@ -73,6 +73,7 @@ type EmailClient struct {
 	// sent email as bounced in its room.
 	queue       func(evt bridgev2.RemoteEvent)
 	uploader    mediaUploader
+	out         outbox
 	saveLogin   func(ctx context.Context)
 	markBounced func(ctx context.Context, emailID, reason string)
 }
@@ -109,6 +110,7 @@ func (ec *EmailConnector) newClient(login *bridgev2.UserLogin, api MailAPI) *Ema
 		}
 	}
 	c.markBounced = c.markBouncedInRoom
+	c.out = bridgeOutbox{br: func() *bridgev2.Bridge { return c.Main.Bridge }}
 	return c
 }
 

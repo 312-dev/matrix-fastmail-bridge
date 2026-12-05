@@ -531,3 +531,28 @@ func (c *EmailClient) portalAddressesChanged(ctx context.Context, portal *bridge
 	})
 	c.publishIdentifiers(ctx, portal)
 }
+
+// observeLive keeps a person room's sending-address record current
+// (ruling 6): their address the email came from, and the user's address it
+// was sent to.
+func (c *EmailClient) observeLive(ctx context.Context, portal *bridgev2.Portal, e *jmap.Email, r *route) {
+	pm, ok := portal.Metadata.(*PortalMetadata)
+	if !ok || r.fromMe || pm.Kind == portalKindGroup {
+		return
+	}
+	changed := false
+	if from := firstAddress(e.From); from != "" && from != pm.TheirLast {
+		pm.TheirLast, changed = from, true
+	}
+	for _, a := range append(addressList(e.To), addressList(e.CC)...) {
+		if c.isMine(a) {
+			if a != pm.Addressed {
+				pm.Addressed, changed = a, true
+			}
+			break
+		}
+	}
+	if changed {
+		c.savePortal(ctx, portal)
+	}
+}
