@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -19,7 +19,7 @@ package main
 import (
 	"maunium.net/go/mautrix/bridgev2/matrix/mxmain"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/connector"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/connector"
 )
 
 // Filled at build time with -X linker flags (see build.sh).
@@ -31,9 +31,9 @@ var (
 
 var c = &connector.EmailConnector{}
 var m = mxmain.BridgeMain{
-	Name:        "matrix-email-bridge",
+	Name:        "matrix-fastmail-bridge",
 	Description: "A Matrix-email puppeting bridge for Fastmail",
-	URL:         "https://github.com/312-dev/matrix-email-bridge",
+	URL:         "https://github.com/312-dev/matrix-fastmail-bridge",
 	Version:     "0.1.0",
 	Connector:   c,
 }

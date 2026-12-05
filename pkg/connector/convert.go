@@ -19,8 +19,8 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
-	"github.com/312-dev/matrix-email-bridge/pkg/mailbody"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/mailbody"
 )
 
 // subjectKey carries an email's exact subject in message content: on the

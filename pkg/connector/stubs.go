@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -24,7 +24,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 var errNotYet = errors.New("not implemented yet")

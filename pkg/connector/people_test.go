@@ -10,7 +10,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 func newTestClient(t *testing.T) (*EmailClient, *fakeMail) {
@@ -20,7 +20,7 @@ func newTestClient(t *testing.T) (*EmailClient, *fakeMail) {
 		Backfill: BackfillConfig{InitialBatch: 50}, SendDelaySeconds: 60, PendingReaction: true,
 		StripQuotes: true, StripSignatures: true, AttachOriginal: true, BridgeGroupThreads: true,
 		MinInlineImageKB: 10, SyncReadState: true, SyncFlagsAsPins: true, SyncDeletes: true,
-		DefaultNotifications: NotificationsAll,
+		DefaultNotifications: NotificationsAll, SyncScope: SyncScopeVIPs, VIPGroup: "VIPs",
 	}}
 	ec.newMailAPI = func(string) MailAPI { return fm }
 	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "u1", RemoteName: "me@example.org", Metadata: &UserLoginMetadata{Token: "tok", AccountID: "u1"}}}

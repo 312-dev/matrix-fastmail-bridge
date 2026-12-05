@@ -79,7 +79,7 @@ func (ec *EmailConnector) roomFeatures() *event.RoomFeatures {
 		MaxSize:   maxSize,
 	}
 	return &event.RoomFeatures{
-		ID:         fmt.Sprintf("net.graysons.email.capabilities.2026_12_05+edit%d+del%d+max%d", edit, del, maxSize),
+		ID:         fmt.Sprintf("net.graysons.fastmail.capabilities.2026_12_05+edit%d+del%d+max%d", edit, del, maxSize),
 		Formatting: allFormatting,
 		File: event.FileFeatureMap{
 			event.MsgImage: file,

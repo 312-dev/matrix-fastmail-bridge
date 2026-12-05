@@ -1,4 +1,4 @@
-module github.com/312-dev/matrix-email-bridge
+module github.com/312-dev/matrix-fastmail-bridge
 
 go 1.26.0
 

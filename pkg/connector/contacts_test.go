@@ -57,9 +57,9 @@ func TestCapabilitiesAdvertiseStartChat(t *testing.T) {
 }
 
 func TestSpaceNamedAfterNetwork(t *testing.T) {
-	req := &mautrix.ReqCreateRoom{Name: "Email (me@example.org)"}
+	req := &mautrix.ReqCreateRoom{Name: "Fastmail (me@example.org)"}
 	(&EmailClient{Main: &EmailConnector{}}).CustomizePersonalFilteringSpace(req)
-	if req.Name != "Email" {
+	if req.Name != "Fastmail" {
 		t.Errorf("got %q", req.Name)
 	}
 }

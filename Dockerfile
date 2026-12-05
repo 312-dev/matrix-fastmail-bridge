@@ -8,7 +8,7 @@ FROM alpine:3.22
 ENV UID=1337 \
     GID=1337
 RUN apk add --no-cache su-exec ca-certificates bash jq yq-go curl
-COPY --from=builder /build/matrix-email-bridge /usr/bin/matrix-email-bridge
+COPY --from=builder /build/matrix-fastmail-bridge /usr/bin/matrix-fastmail-bridge
 COPY --from=builder /build/docker-run.sh /docker-run.sh
 VOLUME /data
 CMD ["/docker-run.sh"]

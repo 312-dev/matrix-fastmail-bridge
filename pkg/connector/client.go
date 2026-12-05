@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -28,7 +28,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 const (
@@ -150,6 +150,11 @@ func (c *EmailClient) Connect(ctx context.Context) {
 	c.stopLock.Unlock()
 
 	c.pending.restore(runCtx)
+	go func() {
+		if err := c.ensureVIPRooms(runCtx); err != nil {
+			c.UserLogin.Log.Err(err).Msg("Failed to create rooms for VIPs")
+		}
+	}()
 	go c.runPush(runCtx)
 }
 

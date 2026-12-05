@@ -19,11 +19,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog"
 	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/simplevent"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 var (
@@ -163,6 +165,40 @@ func (d *directory) personForPhone(tel string) *person {
 	return fromCard(card)
 }
 
+// vips lists the people with an address on the cards that are members of
+// the group card named groupName. Fastmail keeps VIPs that way: a group
+// card whose members are keyed by the member cards' uid, with or without
+// a urn:uuid: prefix.
+func (d *directory) vips(groupName string) []*person {
+	d.lock.RLock()
+	defer d.lock.RUnlock()
+	members := map[string]bool{}
+	for _, c := range d.cards {
+		if strings.EqualFold(c.Kind, "group") && c.FullName() == groupName {
+			for uid, in := range c.Members {
+				if in {
+					members[bareUID(uid)] = true
+				}
+			}
+		}
+	}
+	var out []*person
+	for _, c := range d.cards {
+		if strings.EqualFold(c.Kind, "group") || c.UID == "" || !members[bareUID(c.UID)] {
+			continue
+		}
+		if p := fromCard(c); len(p.Emails) > 0 {
+			out = append(out, p)
+		}
+	}
+	sortPeople(out)
+	return out
+}
+
+func bareUID(uid string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(uid), "urn:uuid:"))
+}
+
 // search lists the people on cards with at least one address whose name,
 // addresses or phone numbers contain query (case-insensitive). An empty
 // query lists them all.
@@ -178,7 +214,7 @@ func (d *directory) search(query string) []*person {
 	var out []*person
 	for _, card := range cards {
 		p := fromCard(card)
-		if len(p.Emails) == 0 {
+		if len(p.Emails) == 0 || strings.EqualFold(card.Kind, "group") {
 			continue
 		}
 		if query == "" || strings.Contains(strings.ToLower(p.Name), query) || matchesAny(p.Emails, query) ||
@@ -620,4 +656,37 @@ func (c *EmailClient) portalPersonName(ctx context.Context, portalID networkid.P
 		return ""
 	}
 	return ghost.Name
+}
+
+// ensureVIPRooms gives every VIP without a room one (sync_scope vips):
+// their addresses are recorded and the room is created and backfilled like
+// one started from a client. Someone who already has a room, VIP or not, is
+// left alone, and leaving VIPs removes nothing.
+func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
+	if c.Main.Config.SyncScope != SyncScopeVIPs {
+		return nil
+	}
+	for _, p := range c.dir.vips(c.Main.Config.VIPGroup) {
+		existing, err := c.existingPersonPortal(ctx, p)
+		if err != nil {
+			return err
+		}
+		if existing != "" {
+			continue
+		}
+		portalID, meta, err := c.preparePersonPortal(ctx, p)
+		if err != nil {
+			return err
+		}
+		zerolog.Ctx(ctx).Info().Str("portal_id", string(portalID)).Msg("Creating room for VIP")
+		c.queue(&simplevent.ChatResync{
+			EventMeta: simplevent.EventMeta{
+				Type:         bridgev2.RemoteEventChatResync,
+				PortalKey:    c.portalKey(portalID),
+				CreatePortal: true,
+			},
+			ChatInfo: c.personChatInfo(p, meta.CardID),
+		})
+	}
+	return nil
 }

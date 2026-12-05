@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -31,6 +31,9 @@ import (
 var ExampleConfig string
 
 const (
+	SyncScopeVIPs = "vips"
+	SyncScopeAll  = "all"
+
 	NotificationsAll   = "all"
 	NotificationsQuiet = "quiet"
 )
@@ -44,6 +47,8 @@ type BackfillConfig struct {
 
 type Config struct {
 	SessionURL string         `yaml:"session_url"`
+	SyncScope  string         `yaml:"sync_scope"`
+	VIPGroup   string         `yaml:"vip_group_name"`
 	Backfill   BackfillConfig `yaml:"backfill"`
 
 	SendDelaySeconds int  `yaml:"send_delay_seconds"`
@@ -84,6 +89,16 @@ func (c *Config) PostProcess() error {
 	c.Backfill.maxAge, err = parseAge(c.Backfill.MaxAge)
 	if err != nil {
 		return fmt.Errorf("backfill.max_age: %w", err)
+	}
+	switch c.SyncScope {
+	case "":
+		c.SyncScope = SyncScopeVIPs
+	case SyncScopeVIPs, SyncScopeAll:
+	default:
+		return fmt.Errorf("sync_scope must be %q or %q, not %q", SyncScopeVIPs, SyncScopeAll, c.SyncScope)
+	}
+	if c.VIPGroup == "" {
+		c.VIPGroup = "VIPs"
 	}
 	switch c.DefaultNotifications {
 	case "":
@@ -129,6 +144,8 @@ func (c *Config) SendDelay() time.Duration {
 
 func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Str, "session_url")
+	helper.Copy(up.Str, "sync_scope")
+	helper.Copy(up.Str, "vip_group_name")
 	helper.Copy(up.Int, "backfill", "initial_batch")
 	helper.Copy(up.Str, "backfill", "max_age")
 	helper.Copy(up.Int, "send_delay_seconds")

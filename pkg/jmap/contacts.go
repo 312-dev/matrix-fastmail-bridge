@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -36,6 +36,9 @@ type Card struct {
 	Emails         map[string]CardEmail `json:"emails,omitempty"`
 	Phones         map[string]CardPhone `json:"phones,omitempty"`
 	Media          map[string]CardMedia `json:"media,omitempty"`
+	// Members of a group card (kind "group"), keyed by the member cards'
+	// uid.
+	Members map[string]bool `json:"members,omitempty"`
 }
 
 type CardName struct {

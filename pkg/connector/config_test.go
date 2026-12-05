@@ -17,6 +17,8 @@ func TestExampleConfigDefaults(t *testing.T) {
 		name string
 		ok   bool
 	}{
+		{"sync_scope vips", c.SyncScope == SyncScopeVIPs},
+		{"vip_group_name VIPs", c.VIPGroup == "VIPs"},
 		{"backfill.initial_batch 50", c.Backfill.InitialBatch == 50},
 		{"backfill.max_age unset", c.Backfill.MaxAge == "" && c.MaxAge() == 0},
 		{"send_delay_seconds 60", c.SendDelaySeconds == 60},

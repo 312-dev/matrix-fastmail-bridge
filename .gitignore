@@ -3,5 +3,5 @@
 *.db
 *.log
 *.log.gz
-/matrix-email-bridge
+/matrix-fastmail-bridge
 /data

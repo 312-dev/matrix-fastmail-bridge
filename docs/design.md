@@ -16,7 +16,7 @@ Status: design agreed 2026-12-05; build in progress.
   across networks in one chat list entry and one merged timeline; at most one room per
   network; send mode `send_via` or `last_received`; replies stay on their message's network.
 - Merge suggester reads ghost localparts shaped `<prefix>_mailto=3a<address>`, so an email
-  ghost in that shape is recognised. The "Merge with..." candidate rule matches one-to-one
+  ghost in that shape (`fastmail_mailto=3a<address>`) is recognised. The "Merge with..." candidate rule matches one-to-one
   chats on the same phone number only, so an email-only room is not a candidate today.
 - Bridge-to-Seam contract precedent: docs/send-handle.md (state event + provisioning
   endpoint) in macoun-matrix.
@@ -39,6 +39,7 @@ not email-only ones. Layering:
 
 | Ruling | Key | Default |
 |---|---|---|
+| 2 (amended) | `sync_scope` (`vips` or `all`), `vip_group_name` | `vips`, `VIPs` |
 | 3 | `backfill.initial_batch`, `backfill.max_age` | 50, unset (everything) |
 | 5a | `send_delay_seconds` (0 = immediate), `pending_reaction` | 60, on |
 | 7 | `strip_quotes`, `strip_signatures`, `attach_original` | on, on, on |
@@ -62,7 +63,7 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    addresses. The set starts from their Fastmail contact card (or the one address, when there
    is no card) and the user can add more addresses to the chat by hand. Mail from or to any
    address in the set lands in that room. Ghost named after the primary address in the
-   `email_mailto=3a<address>` shape so Seam's merge suggester recognises it.
+   `<prefix>_mailto=3a<address>` shape (`fastmail_mailto=3a...`) so Seam's merge suggester recognises it.
 1a. **Hand-added addresses (2026-12-05): saved to the Fastmail contact card.** The card is
    the source of truth: adding an address in Seam writes it to the card (creating a card if
    none exists), and card edits made anywhere (Fastmail web, phone) add or remove addresses
@@ -74,6 +75,19 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    bridgev2 `GET /v3/contacts` and `POST /v3/create_dm`. Mail from people never started stays
    in Fastmail only. No Fastmail contact-group automation (does not scale to other networks).
    New Chat row with many addresses: first address plus "+N more"; search matches any of them.
+   **Amendment (Grayson, 2026-12-05): VIPs sync automatically.** With `sync_scope: vips`
+   (the default) every person in the Fastmail VIPs group gets their room created and
+   backfilled (ruling 3) without New Chat, at login and whenever ContactCard/changes shows
+   the group or a member changed. A Fastmail VIP is not a card property: it is membership in
+   a ContactCard with `kind: "group"` named `vip_group_name` (default "VIPs"), whose
+   `members` are keyed by the member card's `uid`. Mail whose people include no VIP and no
+   already-bridged person is ignored (not bridged, not marked read, untouched). People
+   started by hand still work and stay bridged; leaving VIPs stops nothing and deletes no
+   room. `sync_scope: all` keeps the original behaviour (only people started by hand).
+   Group threads (ruling 9) qualify when they include a bridged person.
+   **Name (same day):** the bridge is "fastmail": repo and binary
+   `matrix-fastmail-bridge`, network id, appservice id and provisioning name `fastmail`,
+   ghosts `@fastmail_mailto=3a<address>`, bot `@fastmailbot`, display name "Fastmail".
 3. **History (2026-12-05): recent first, rest in the background.** Newest ~50 emails on
    creation, then the bridgev2 backfill queue imports everything older in batches, so the
    whole history ends up in Matrix and searchable. Trash and Spam skipped; sent mail comes in

@@ -18,7 +18,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 const (
@@ -470,6 +470,9 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 		meta.CardState = ch.NewState
 	}
 	c.saveLogin(ctx)
+	if err = c.ensureVIPRooms(ctx); err != nil {
+		zerolog.Ctx(ctx).Err(err).Msg("Failed to create rooms for VIPs")
+	}
 	if c.Main.Bridge == nil || (len(changedIDs) == 0 && len(destroyed) == 0) {
 		return nil
 	}

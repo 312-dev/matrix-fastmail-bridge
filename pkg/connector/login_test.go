@@ -9,7 +9,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 func TestLoginFlowIsOneTokenStep(t *testing.T) {
@@ -48,7 +48,7 @@ func TestCheckTokenNeedsAllCapabilities(t *testing.T) {
 	delete(fm.session.Capabilities, jmap.CapContacts)
 	_, err = ec.checkToken(context.Background(), "tok")
 	var re bridgev2.RespError
-	if !errors.As(err, &re) || re.ErrCode != "NET.GRAYSONS.EMAIL.MISSING_SCOPE" || !strings.Contains(re.Err, "Contacts") {
+	if !errors.As(err, &re) || re.ErrCode != "NET.GRAYSONS.FASTMAIL.MISSING_SCOPE" || !strings.Contains(re.Err, "Contacts") {
 		t.Errorf("missing contacts: %v", err)
 	}
 	fm.session.Capabilities[jmap.CapContacts] = json.RawMessage("{}")

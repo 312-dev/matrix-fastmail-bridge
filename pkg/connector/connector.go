@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -62,13 +62,13 @@ func (ec *EmailConnector) Start(ctx context.Context) error {
 
 func (ec *EmailConnector) GetName() bridgev2.BridgeName {
 	return bridgev2.BridgeName{
-		DisplayName:          "Email",
+		DisplayName:          "Fastmail",
 		NetworkURL:           "https://www.fastmail.com",
 		NetworkIcon:          "",
-		NetworkID:            "email",
-		BeeperBridgeType:     "github.com/312-dev/matrix-email-bridge",
+		NetworkID:            "fastmail",
+		BeeperBridgeType:     "github.com/312-dev/matrix-fastmail-bridge",
 		DefaultPort:          29340,
-		DefaultCommandPrefix: "!email",
+		DefaultCommandPrefix: "!fastmail",
 	}
 }
 

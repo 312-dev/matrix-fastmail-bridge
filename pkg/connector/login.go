@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -27,7 +27,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 // One flow with one step: paste a Fastmail API token. The bot's login
@@ -35,8 +35,8 @@ import (
 const loginFlowToken = "token"
 
 var (
-	errLoginBadToken = bridgev2.RespError{ErrCode: "NET.GRAYSONS.EMAIL.BAD_TOKEN", Err: "Fastmail rejected the token", StatusCode: http.StatusUnauthorized}
-	errLoginNoToken  = bridgev2.RespError{ErrCode: "NET.GRAYSONS.EMAIL.NO_TOKEN", Err: "Paste a Fastmail API token", StatusCode: http.StatusBadRequest}
+	errLoginBadToken = bridgev2.RespError{ErrCode: "NET.GRAYSONS.FASTMAIL.BAD_TOKEN", Err: "Fastmail rejected the token", StatusCode: http.StatusUnauthorized}
+	errLoginNoToken  = bridgev2.RespError{ErrCode: "NET.GRAYSONS.FASTMAIL.NO_TOKEN", Err: "Paste a Fastmail API token", StatusCode: http.StatusBadRequest}
 )
 
 // requiredScopes are the token scopes the bridge needs, by JMAP capability,
@@ -83,7 +83,7 @@ func (ec *EmailConnector) checkToken(ctx context.Context, token string) (*jmap.S
 	}
 	if len(missing) > 0 {
 		return nil, bridgev2.RespError{
-			ErrCode:    "NET.GRAYSONS.EMAIL.MISSING_SCOPE",
+			ErrCode:    "NET.GRAYSONS.FASTMAIL.MISSING_SCOPE",
 			Err:        "The token lacks access to: " + strings.Join(missing, ", ") + ". Create one with Email (full), Email submission and Contacts.",
 			StatusCode: http.StatusBadRequest,
 		}
@@ -101,7 +101,7 @@ var _ bridgev2.LoginProcessUserInput = (*TokenLogin)(nil)
 func (tl *TokenLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return &bridgev2.LoginStep{
 		Type:   bridgev2.LoginStepTypeUserInput,
-		StepID: "net.graysons.email.login.token",
+		StepID: "net.graysons.fastmail.login.token",
 		Instructions: "In Fastmail, open Settings, Privacy & Security, Manage API tokens, and create a token " +
 			"with Email (full access), Email submission and Contacts. Paste it here.",
 		UserInputParams: &bridgev2.LoginUserInputParams{
@@ -137,7 +137,7 @@ func (tl *TokenLogin) SubmitUserInput(ctx context.Context, input map[string]stri
 	go ul.Client.Connect(ul.Log.WithContext(tl.Main.Bridge.BackgroundCtx))
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeComplete,
-		StepID:       "net.graysons.email.login.complete",
+		StepID:       "net.graysons.fastmail.login.complete",
 		Instructions: fmt.Sprintf("Logged in as %s", s.Username),
 		CompleteParams: &bridgev2.LoginCompleteParams{
 			UserLoginID: ul.ID,

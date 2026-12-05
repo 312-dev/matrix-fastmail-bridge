@@ -7,7 +7,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 func addr(list ...string) []jmap.EmailAddress {

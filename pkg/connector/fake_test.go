@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 // fakeMail is an in-memory Fastmail. It filters and sorts emails well enough

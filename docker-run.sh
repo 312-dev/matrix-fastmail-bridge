@@ -8,7 +8,7 @@ function fixperms {
 }
 
 if [[ ! -f /data/config.yaml ]]; then
-	/usr/bin/matrix-email-bridge -c /data/config.yaml -e
+	/usr/bin/matrix-fastmail-bridge -c /data/config.yaml -e
 	echo "Didn't find a config file."
 	echo "Copied default config file to /data/config.yaml"
 	echo "Modify that config file to your liking."
@@ -17,7 +17,7 @@ if [[ ! -f /data/config.yaml ]]; then
 fi
 
 if [[ ! -f /data/registration.yaml ]]; then
-	/usr/bin/matrix-email-bridge -g -c /data/config.yaml -r /data/registration.yaml || exit $?
+	/usr/bin/matrix-fastmail-bridge -g -c /data/config.yaml -r /data/registration.yaml || exit $?
 	echo "Didn't find a registration file."
 	echo "Generated one for you."
 	echo "See https://docs.mau.fi/bridges/general/registering-appservices.html on how to use it."
@@ -26,4 +26,4 @@ fi
 
 cd /data
 fixperms
-exec su-exec $UID:$GID /usr/bin/matrix-email-bridge
+exec su-exec $UID:$GID /usr/bin/matrix-fastmail-bridge

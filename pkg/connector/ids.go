@@ -1,4 +1,4 @@
-// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
 // Copyright (C) 2026 Grayson Adams
 //
 // This program is free software: you can redistribute it and/or modify
@@ -31,7 +31,7 @@ import (
 //
 // Ghosts are people, named "mailto:<address>" after their primary address
 // (the first on their contact card, else the one address). bridgev2 escapes
-// that into the localpart email_mailto=3a<address>, the shape Seam's merge
+// that into the localpart fastmail_mailto=3a<address>, the shape Seam's merge
 // suggester reads.
 //
 // Person portals are "card:<card id>" for someone with a Fastmail contact
