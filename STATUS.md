@@ -30,9 +30,16 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   catch-up by date when the state is too old, bounces marked on the user's
   message, contact card sync).
 
+- Renamed to matrix-fastmail-bridge (network id `fastmail`) and VIP sync
+  (`sync_scope: vips`, the default): VIPs get rooms at login and on card
+  changes (`people.go` ensureVIPRooms).
+- Step 4, backfill: `backfill.go` (newest `initial_batch` on creation, older
+  pages through the backfill queue with a JMAP anchor cursor, `max_age`,
+  Trash and Spam skipped, only mail that routes to the room).
+
 ## Next
 
-- Step 4, backfill. `stubs.go` holds placeholders that later steps replace;
+- Step 5, outgoing. `stubs.go` holds placeholders that later steps replace;
   delete it when empty.
 
 ## Blocked

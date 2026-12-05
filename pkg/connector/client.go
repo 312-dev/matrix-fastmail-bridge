@@ -72,6 +72,7 @@ type EmailClient struct {
 	// Seams for tests: queue a remote event, persist the login, and mark a
 	// sent email as bounced in its room.
 	queue       func(evt bridgev2.RemoteEvent)
+	uploader    mediaUploader
 	saveLogin   func(ctx context.Context)
 	markBounced func(ctx context.Context, emailID, reason string)
 }
