@@ -154,8 +154,8 @@ func (c *EmailClient) Connect(ctx context.Context) {
 
 	c.pending.restore(runCtx)
 	go func() {
-		if err := c.ensureVIPRooms(runCtx); err != nil {
-			c.UserLogin.Log.Err(err).Msg("Failed to create rooms for VIPs")
+		if err := c.ensureRooms(runCtx); err != nil {
+			c.UserLogin.Log.Err(err).Msg("Failed to create rooms for VIPs and past group threads")
 		}
 	}()
 	go c.runPush(runCtx)

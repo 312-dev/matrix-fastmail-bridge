@@ -27,6 +27,7 @@ func TestExampleConfigDefaults(t *testing.T) {
 		{"strip_signatures on", c.StripSignatures},
 		{"attach_original on", c.AttachOriginal},
 		{"bridge_group_threads on", c.BridgeGroupThreads},
+		{"max_new_group_rooms 25", c.MaxNewGroupRooms == 25},
 		{"min_inline_image_kb 10", c.MinInlineImageKB == 10},
 		{"max_attachment_mb homeserver limit", c.MaxAttachmentMB == 0},
 		{"sync_read_state on", c.SyncReadState},

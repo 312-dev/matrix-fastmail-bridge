@@ -56,6 +56,10 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   documented in `docs/identifiers.md`). Default notifications (ruling 16) are
   in `chatinfo.go`.
 
+- Live fix: past group threads (`groups.go`, `max_new_group_rooms`), and no
+  VIP room for a card of only the user's own addresses (a Fastmail identity
+  such as a family alias on a VIP card).
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

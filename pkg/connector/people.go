@@ -667,6 +667,12 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 		return nil
 	}
 	for _, p := range c.dir.vips(c.Main.Config.VIPGroup) {
+		if !c.hasOtherAddress(p) {
+			// A card of the user's own addresses (such as a family alias
+			// that is also a Fastmail identity): mail to it is mail to the
+			// user, so a room would stay empty.
+			continue
+		}
 		existing, err := c.existingPersonPortal(ctx, p)
 		if err != nil {
 			return err
@@ -690,4 +696,15 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+// hasOtherAddress reports whether a person has an address that is not one
+// of the user's own identities.
+func (c *EmailClient) hasOtherAddress(p *person) bool {
+	for _, a := range p.Emails {
+		if !c.isMine(a) {
+			return true
+		}
+	}
+	return false
 }

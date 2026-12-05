@@ -18,7 +18,7 @@ func newTestClient(t *testing.T) (*EmailClient, *fakeMail) {
 	fm := newFakeMail()
 	ec := &EmailConnector{Config: Config{
 		Backfill: BackfillConfig{InitialBatch: 50}, SendDelaySeconds: 60, PendingReaction: true,
-		StripQuotes: true, StripSignatures: true, AttachOriginal: true, BridgeGroupThreads: true,
+		StripQuotes: true, StripSignatures: true, AttachOriginal: true, BridgeGroupThreads: true, MaxNewGroupRooms: 25,
 		MinInlineImageKB: 10, SyncReadState: true, SyncFlagsAsPins: true, SyncDeletes: true,
 		DefaultNotifications: NotificationsAll, SyncScope: SyncScopeVIPs, VIPGroup: "VIPs",
 	}}

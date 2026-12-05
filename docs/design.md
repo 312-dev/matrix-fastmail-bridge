@@ -44,6 +44,7 @@ not email-only ones. Layering:
 | 5a | `send_delay_seconds` (0 = immediate), `pending_reaction` | 60, on |
 | 7 | `strip_quotes`, `strip_signatures`, `attach_original` | on, on, on |
 | 9 | `bridge_group_threads` | on |
+| 9 (amended) | `max_new_group_rooms` | 25 |
 | 10 | `min_inline_image_kb`, `max_attachment_mb` | 10, homeserver limit |
 | 11 | `sync_read_state`, `sync_flags_as_pins` | on, on |
 | 12 | `sync_deletes` | on |
@@ -130,6 +131,14 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only
    threads including at least one added person are bridged. All plain Matrix (rooms,
    members, notices).
+   **Amendment (Grayson, 2026-12-05): past group threads get rooms too.** At login and
+   whenever the people with rooms change, the bridge looks through each bridged person's
+   newest `backfill.initial_batch` emails (within `backfill.max_age`), routes them as live
+   mail would, and creates and backfills the group room of each thread that includes a
+   bridged person (your own identities left out, BCC and list mail as above). At most
+   `max_new_group_rooms` new rooms per run (default 25), most recently active first; later
+   runs add the rest. Found live: most of some VIPs' mail is family or team threads, so
+   their own rooms were empty while the group rooms never existed.
 8. **Subjects (2026-12-05): set on demand.** Matrix has no per-message subject. Shown as a
    bold first line (`**Subject**` / `<strong>`) on the first message of each email thread,
    as macoun-matrix renders iMessage subjects, plus an exact copy in a namespaced custom key

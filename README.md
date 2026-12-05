@@ -19,7 +19,9 @@ public endpoint is needed.
   added to VIPs. Anyone else gets one when you start a chat with them from a
   client (New Chat, `create_dm`, or `start-chat <address>`). Mail with nobody
   who has a room stays in Fastmail, untouched. `sync_scope: all` turns the
-  automatic VIP rooms off.
+  automatic VIP rooms off. Group threads with anyone who has a room get
+  their own group room, both as new mail arrives and from recent history
+  (`max_new_group_rooms` new ones per sync, 25 by default).
 - **Incoming mail.** Quoted history, signatures and legal footers are
   removed; the full original is attached as an `.html` file. The first
   message of each email thread starts with its subject in bold. Real

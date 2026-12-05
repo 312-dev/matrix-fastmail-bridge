@@ -59,6 +59,7 @@ type Config struct {
 	AttachOriginal  bool `yaml:"attach_original"`
 
 	BridgeGroupThreads bool `yaml:"bridge_group_threads"`
+	MaxNewGroupRooms   int  `yaml:"max_new_group_rooms"`
 
 	MinInlineImageKB int `yaml:"min_inline_image_kb"`
 	MaxAttachmentMB  int `yaml:"max_attachment_mb"`
@@ -89,6 +90,9 @@ func (c *Config) PostProcess() error {
 	c.Backfill.maxAge, err = parseAge(c.Backfill.MaxAge)
 	if err != nil {
 		return fmt.Errorf("backfill.max_age: %w", err)
+	}
+	if c.MaxNewGroupRooms < 0 {
+		return fmt.Errorf("max_new_group_rooms must be 0 or more, not %d", c.MaxNewGroupRooms)
 	}
 	switch c.SyncScope {
 	case "":
@@ -154,6 +158,7 @@ func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Bool, "strip_signatures")
 	helper.Copy(up.Bool, "attach_original")
 	helper.Copy(up.Bool, "bridge_group_threads")
+	helper.Copy(up.Int, "max_new_group_rooms")
 	helper.Copy(up.Int, "min_inline_image_kb")
 	helper.Copy(up.Int, "max_attachment_mb")
 	helper.Copy(up.Bool, "sync_read_state")

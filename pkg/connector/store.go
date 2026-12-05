@@ -160,6 +160,24 @@ func (s *store) deletePortal(ctx context.Context, portal networkid.PortalID) err
 	return nil
 }
 
+// personPortals lists the rooms that have addresses: every person room.
+func (s *store) personPortals(ctx context.Context) ([]networkid.PortalID, error) {
+	rows, err := s.db.Query(ctx, `SELECT DISTINCT portal_id FROM email_address WHERE login_id=$1 ORDER BY portal_id`, s.loginID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []networkid.PortalID
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, networkid.PortalID(id))
+	}
+	return out, rows.Err()
+}
+
 func (s *store) portalForGroup(ctx context.Context, key string) (networkid.PortalID, error) {
 	var portal string
 	err := s.db.QueryRow(ctx, `SELECT portal_id FROM email_group WHERE login_id=$1 AND group_key=$2`, s.loginID, key).Scan(&portal)

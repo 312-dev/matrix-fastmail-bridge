@@ -473,8 +473,8 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 		meta.CardState = ch.NewState
 	}
 	c.saveLogin(ctx)
-	if err = c.ensureVIPRooms(ctx); err != nil {
-		zerolog.Ctx(ctx).Err(err).Msg("Failed to create rooms for VIPs")
+	if err = c.ensureRooms(ctx); err != nil {
+		zerolog.Ctx(ctx).Err(err).Msg("Failed to create rooms for VIPs and past group threads")
 	}
 	if c.Main.Bridge == nil || (len(changedIDs) == 0 && len(destroyed) == 0) {
 		return nil
