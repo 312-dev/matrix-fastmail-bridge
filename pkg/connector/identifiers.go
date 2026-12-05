@@ -164,7 +164,9 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 		chosen := ""
 		if req.SendFrom != nil {
 			chosen = addressFromURI(*req.SendFrom)
-			if chosen == "" || identityFor(c.getIdentities(), chosen) == nil {
+			// A wildcard identity is picked by naming an address at its
+			// domain, not the wildcard itself.
+			if chosen == "" || strings.Contains(chosen, "*") || identityFor(c.getIdentities(), chosen) == nil {
 				errIDNotYours.Write(w)
 				return
 			}

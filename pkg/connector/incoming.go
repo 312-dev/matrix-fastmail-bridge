@@ -295,6 +295,9 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 			Sender:       c.senderFor(from),
 			Timestamp:    e.ReceivedAt,
 			CreatePortal: r.kind == portalKindGroup,
+			// Rooms get their identifiers state event with their first
+			// message; it is only sent again when the content changes.
+			PostHandleFunc: c.publishIdentifiers,
 			LogContext: func(lc zerolog.Context) zerolog.Context {
 				return lc.Str("email_id", e.ID).Str("thread_id", e.ThreadID)
 			},

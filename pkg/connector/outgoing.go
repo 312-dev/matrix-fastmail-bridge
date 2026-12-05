@@ -46,13 +46,14 @@ var (
 const pendingReaction = "⏳"
 
 // outbox is the Matrix side of sending: the ⏳ reaction, message statuses,
-// media downloads and the bridge bot's state events.
+// media downloads and the bridge bot's state events and pins.
 type outbox interface {
 	react(ctx context.Context, roomID id.RoomID, target id.EventID) id.EventID
 	unreact(ctx context.Context, roomID id.RoomID, reaction id.EventID)
 	status(ctx context.Context, roomID id.RoomID, row *database.Message, err error)
 	download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error)
 	state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error
+	pin(ctx context.Context, room networkid.PortalKey, target id.EventID, pinned bool) error
 }
 
 type bridgeOutbox struct{ br func() *bridgev2.Bridge }

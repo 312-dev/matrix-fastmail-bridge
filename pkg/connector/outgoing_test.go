@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ type fakeOutbox struct {
 	statuses  map[id.EventID]string     // event -> "ok" or the error
 	files     map[id.ContentURIString][]byte
 	states    []string
+	pins      []string
 	n         int
 }
 
@@ -64,6 +66,13 @@ func (f *fakeOutbox) state(ctx context.Context, roomID id.RoomID, evtType event.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.states = append(f.states, string(content))
+	return nil
+}
+
+func (f *fakeOutbox) pin(ctx context.Context, room networkid.PortalKey, target id.EventID, pinned bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pins = append(f.pins, fmt.Sprintf("%s=%v", target, pinned))
 	return nil
 }
 
@@ -439,5 +448,4 @@ func TestAttachmentSent(t *testing.T) {
 	if strings.Contains(d.TextBody, "beach.jpg") {
 		t.Errorf("file name used as the body: %q", d.TextBody)
 	}
-	_ = networkid.PartID("")
 }

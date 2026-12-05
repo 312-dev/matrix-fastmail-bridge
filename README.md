@@ -39,6 +39,15 @@ public endpoint is needed.
   Reactions stay on the Matrix side.
 - **Sending address.** Per chat: the address you chose, else the one they
   last wrote to, else your default Fastmail identity.
+- **Read state, flags, deletes.** Reading in Matrix marks the email seen in
+  Fastmail and the reverse; Fastmail's flag and Matrix pins mirror each
+  other; deleting moves the email to Trash, and mail deleted or trashed in
+  Fastmail is removed from Matrix. Each is a toggle. Read receipts are
+  never sent to the other person.
+- **Identifiers.** Each room publishes which addresses of theirs it holds
+  and which of yours it sends from, in a state event and a provisioning
+  endpoint shared with other bridges: see
+  [docs/identifiers.md](docs/identifiers.md).
 
 ## Commands
 

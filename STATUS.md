@@ -48,13 +48,32 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   `@fastmailbot`, ghosts `@fastmail_.*`). The Docker image was not built
   here (no Docker access on this machine).
 
+- Step 6, sync: `sync.go` (Fastmail seen marks the room read through
+  double puppeting, flags pin and unpin, Trash/Spam or destroyed mail is
+  redacted; Matrix read receipts set `$seen`, pins set `$flagged`, deletes
+  move mail to Trash), `identifiers.go` (the `net.graysons.bridge.identifiers`
+  state event and `GET`/`PUT`/`POST`/`DELETE /v3/identifiers/{roomID}`,
+  documented in `docs/identifiers.md`). Default notifications (ruling 16) are
+  in `chatinfo.go`.
+
 ## Next
 
-- Step 6: Fastmail changes to existing mail (read state, flags as pins,
-  deletes) in `handleUpdated`/`handleDestroyed`, Matrix read receipts and
-  pins to Fastmail, the identifiers state event and provisioning endpoints
-  (ruling 17) with docs/identifiers.md. Placeholders are in `stubs.go`. `stubs.go` holds placeholders that later steps replace;
-  delete it when empty.
+- Live checks the parent session runs itself: sending, flags, Trash moves,
+  card writes (all tested against fakes only).
+- Not verified here: the Docker image build, and pins and read markers
+  against a real homeserver (the bot needs power to change
+  `m.room.pinned_events`, which bridgev2 normally grants it).
+
+## Known limits
+
+- Room features cannot say "editable only while waiting": with a cooldown,
+  edits are declared partial and an edit to a sent email is refused with an
+  error notice (ruling 21). An accepted edit's success status also gives the
+  edit event a delivery receipt.
+- An email marked unread again in Fastmail is not marked unread in Matrix
+  (Matrix has no per-message unread).
+- Rooms started with create_dm get their identifiers state event with their
+  first bridged message; `GET` works before that.
 
 ## Blocked
 

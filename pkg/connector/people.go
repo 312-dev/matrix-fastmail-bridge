@@ -681,9 +681,10 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 		zerolog.Ctx(ctx).Info().Str("portal_id", string(portalID)).Msg("Creating room for VIP")
 		c.queue(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{
-				Type:         bridgev2.RemoteEventChatResync,
-				PortalKey:    c.portalKey(portalID),
-				CreatePortal: true,
+				Type:           bridgev2.RemoteEventChatResync,
+				PortalKey:      c.portalKey(portalID),
+				CreatePortal:   true,
+				PostHandleFunc: c.publishIdentifiers,
 			},
 			ChatInfo: c.personChatInfo(p, meta.CardID),
 		})

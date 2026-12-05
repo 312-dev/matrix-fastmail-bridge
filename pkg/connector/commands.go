@@ -122,7 +122,7 @@ func (c *EmailClient) cmdSendFrom(ctx context.Context, portal *bridgev2.Portal, 
 		}
 		return "Addresses this chat can send from:\n" + strings.Join(lines, "\n")
 	}
-	if identityFor(c.getIdentities(), address) == nil {
+	if strings.Contains(address, "*") || identityFor(c.getIdentities(), address) == nil {
 		return fmt.Sprintf("%s is not one of your Fastmail addresses.", address)
 	}
 	pm.Chosen = address
