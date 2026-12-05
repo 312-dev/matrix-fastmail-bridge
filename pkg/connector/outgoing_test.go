@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ type fakeOutbox struct {
 	reactions map[id.EventID]id.EventID // reaction -> target
 	statuses  map[id.EventID]string     // event -> "ok" or the error
 	files     map[id.ContentURIString][]byte
+	states    []string
 	n         int
 }
 
@@ -56,6 +58,13 @@ func (f *fakeOutbox) status(ctx context.Context, roomID id.RoomID, row *database
 
 func (f *fakeOutbox) download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error) {
 	return f.files[uri], nil
+}
+
+func (f *fakeOutbox) state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.states = append(f.states, string(content))
+	return nil
 }
 
 func (f *fakeOutbox) get(evt id.EventID) string {

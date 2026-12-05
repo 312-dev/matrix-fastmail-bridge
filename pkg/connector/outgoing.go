@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -44,13 +45,14 @@ var (
 // pendingReaction marks a message that is waiting to be sent.
 const pendingReaction = "⏳"
 
-// outbox is the Matrix side of sending: the ⏳ reaction, message statuses
-// and media downloads.
+// outbox is the Matrix side of sending: the ⏳ reaction, message statuses,
+// media downloads and the bridge bot's state events.
 type outbox interface {
 	react(ctx context.Context, roomID id.RoomID, target id.EventID) id.EventID
 	unreact(ctx context.Context, roomID id.RoomID, reaction id.EventID)
 	status(ctx context.Context, roomID id.RoomID, row *database.Message, err error)
 	download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error)
+	state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error
 }
 
 type bridgeOutbox struct{ br func() *bridgev2.Bridge }

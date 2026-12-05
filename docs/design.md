@@ -180,8 +180,7 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    a NEW dedicated Fastmail API token with Email (full), Email submission and Contacts.
    Checked 2026-12-05 by read-only session lookup: `2fa-notify` has mail only and
    `portfolio-site` mail + submission; neither has contacts, and sharing would tie
-   revocation together. Vault copy: `op://Production/Fastmail API token: email-bridge`
-   (to create when building).
+   revocation together. The token is stored in the operator's secret manager.
 19. **Forwarding (2026-12-05): copies, plus a `forward` command.** Matrix has no forward
    relation; client forwards arrive as ordinary new messages and follow rules 5 and 5a.
    Replying to an email with `forward <address or added person>` sends a real "Fwd:" email

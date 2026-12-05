@@ -20,13 +20,9 @@ package connector
 
 import (
 	"context"
-
-	"maunium.net/go/mautrix/bridgev2"
 )
 
-func (ec *EmailConnector) registerProvisioning()   {}
 func (ec *EmailConnector) registerMatrixHandlers() {}
 
-func (c *EmailClient) handleUpdated(ctx context.Context, ids []string) error           { return nil }
-func (c *EmailClient) handleDestroyed(ctx context.Context, ids []string) error         { return nil }
-func (c *EmailClient) publishIdentifiers(ctx context.Context, portal *bridgev2.Portal) {}
+func (c *EmailClient) handleUpdated(ctx context.Context, ids []string) error   { return nil }
+func (c *EmailClient) handleDestroyed(ctx context.Context, ids []string) error { return nil }
