@@ -1,0 +1,60 @@
+# JMAP session resource. Only Fastmail is supported and tested.
+session_url: https://api.fastmail.com/jmap/session
+
+backfill:
+    # Emails bridged straight away when a chat is created, newest first. The
+    # rest of the history follows in the background through the bridge's
+    # backfill queue (backfill.queue in the main config must be enabled).
+    initial_batch: 50
+    # Leave out email older than this, e.g. 8760h, 365d, 52w or 2y. Empty
+    # bridges the whole history.
+    max_age: ""
+
+# Seconds an outgoing email is held so later messages, edits and deletes
+# join it, reset by each of them. 0 sends every message as its own email at
+# once.
+send_delay_seconds: 60
+# While an email is held, the bridge bot reacts to its messages with ⏳ and
+# removes the reaction when it is sent.
+pending_reaction: true
+
+# Incoming email bodies: remove quoted history and signatures (with legal
+# footers), and attach the full original as an .html file.
+strip_quotes: true
+strip_signatures: true
+attach_original: true
+
+# Email with several other people goes to its own group room. When false it
+# goes to the sender's own chat, and replies there go to the sender only.
+bridge_group_threads: true
+
+# Images shown inline in the email body (cid: or inline disposition) smaller
+# than this many KiB are left out as logos, signature icons and spacers.
+min_inline_image_kb: 10
+# Attachments over this many MiB are replaced by a note. 0 uses the
+# homeserver's upload limit.
+max_attachment_mb: 0
+
+# Matrix read receipts mark emails seen in Fastmail and the reverse.
+sync_read_state: true
+# Fastmail's flag and Matrix pins mirror each other.
+sync_flags_as_pins: true
+# Deleting a message in Matrix moves the email to Fastmail's Trash, and an
+# email deleted in Fastmail is redacted in Matrix.
+sync_deletes: true
+
+# Look up a picture for people without a contact card photo on Gravatar.
+# Sends a hash of the address to a third party, so it is off by default.
+remote_avatar_lookup: false
+
+# Notifications for new email rooms: "all" leaves the default push rules,
+# "quiet" makes the room mentions-only through double puppeting.
+default_notifications: all
+
+# Edits to an email that has already been sent: false refuses them with an
+# error notice; true sends the new text as a "Correction:" reply.
+send_corrections: false
+
+# Mailing list posts (with a List-Id header) stay in Fastmail unless this is
+# true.
+bridge_list_mail: false

@@ -1,0 +1,192 @@
+// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// Copyright (C) 2026 Grayson Adams
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package connector
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+)
+
+// The bridge's own tables, next to bridgev2's in the same database.
+//
+// email_address: which person room each address belongs to (ruling 1). An
+// address is in at most one person room per login. source is card (on the
+// person's contact card), added (added through the bridge, and written to
+// the card) or seen (the room's bare address, with no card).
+//
+// email_group: group rooms by the set of people in them (ruling 9). A room
+// keeps a row for every set it has had, so a thread whose CC list grew still
+// finds it.
+//
+// email_thread: the room each email thread was bridged into, so later mail
+// in the thread follows it there.
+
+const (
+	sourceCard  = "card"
+	sourceAdded = "added"
+	sourceSeen  = "seen"
+)
+
+func ensureSchema(ctx context.Context, db *dbutil.Database) error {
+	for _, q := range []string{
+		`CREATE TABLE IF NOT EXISTS email_address (
+			login_id TEXT NOT NULL,
+			address TEXT NOT NULL,
+			portal_id TEXT NOT NULL,
+			source TEXT NOT NULL,
+			PRIMARY KEY (login_id, address)
+		)`,
+		`CREATE INDEX IF NOT EXISTS email_address_portal_idx ON email_address (login_id, portal_id)`,
+		`CREATE TABLE IF NOT EXISTS email_group (
+			login_id TEXT NOT NULL,
+			group_key TEXT NOT NULL,
+			portal_id TEXT NOT NULL,
+			PRIMARY KEY (login_id, group_key)
+		)`,
+		`CREATE TABLE IF NOT EXISTS email_thread (
+			login_id TEXT NOT NULL,
+			thread_id TEXT NOT NULL,
+			portal_id TEXT NOT NULL,
+			PRIMARY KEY (login_id, thread_id)
+		)`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			return fmt.Errorf("failed to create email bridge tables: %w", err)
+		}
+	}
+	return nil
+}
+
+type store struct {
+	db      *dbutil.Database
+	loginID string
+}
+
+type addressRow struct {
+	Address string
+	Portal  networkid.PortalID
+	Source  string
+}
+
+// portalForAddress is the person room address belongs to, or "".
+func (s *store) portalForAddress(ctx context.Context, address string) (networkid.PortalID, error) {
+	var portal string
+	err := s.db.QueryRow(ctx, `SELECT portal_id FROM email_address WHERE login_id=$1 AND address=$2`,
+		s.loginID, normalizeAddress(address)).Scan(&portal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return networkid.PortalID(portal), err
+}
+
+// addresses lists a person room's addresses in the order they were added.
+func (s *store) addresses(ctx context.Context, portal networkid.PortalID) ([]addressRow, error) {
+	rows, err := s.db.Query(ctx, `SELECT address, source FROM email_address WHERE login_id=$1 AND portal_id=$2 ORDER BY rowid`,
+		s.loginID, string(portal))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []addressRow
+	for rows.Next() {
+		r := addressRow{Portal: portal}
+		if err = rows.Scan(&r.Address, &r.Source); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+var errAddressTaken = errors.New("address belongs to another chat")
+
+// putAddress adds address to portal, or updates its source when it is
+// already there. An address in another room is refused with errAddressTaken.
+func (s *store) putAddress(ctx context.Context, portal networkid.PortalID, address, source string) error {
+	address = normalizeAddress(address)
+	if address == "" {
+		return errors.New("not an email address")
+	}
+	current, err := s.portalForAddress(ctx, address)
+	if err != nil {
+		return err
+	}
+	if current != "" && current != portal {
+		return errAddressTaken
+	}
+	if current == portal {
+		_, err = s.db.Exec(ctx, `UPDATE email_address SET source=$4 WHERE login_id=$1 AND address=$2 AND portal_id=$3`,
+			s.loginID, address, string(portal), source)
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO email_address (login_id, address, portal_id, source) VALUES ($1, $2, $3, $4)`,
+		s.loginID, address, string(portal), source)
+	return err
+}
+
+func (s *store) deleteAddress(ctx context.Context, portal networkid.PortalID, address string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM email_address WHERE login_id=$1 AND portal_id=$2 AND address=$3`,
+		s.loginID, string(portal), normalizeAddress(address))
+	return err
+}
+
+func (s *store) deletePortal(ctx context.Context, portal networkid.PortalID) error {
+	for _, table := range []string{"email_address", "email_group", "email_thread"} {
+		if _, err := s.db.Exec(ctx, `DELETE FROM `+table+` WHERE login_id=$1 AND portal_id=$2`, s.loginID, string(portal)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *store) portalForGroup(ctx context.Context, key string) (networkid.PortalID, error) {
+	var portal string
+	err := s.db.QueryRow(ctx, `SELECT portal_id FROM email_group WHERE login_id=$1 AND group_key=$2`, s.loginID, key).Scan(&portal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return networkid.PortalID(portal), err
+}
+
+func (s *store) putGroup(ctx context.Context, key string, portal networkid.PortalID) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO email_group (login_id, group_key, portal_id) VALUES ($1, $2, $3)
+		ON CONFLICT (login_id, group_key) DO UPDATE SET portal_id=excluded.portal_id`, s.loginID, key, string(portal))
+	return err
+}
+
+func (s *store) portalForThread(ctx context.Context, threadID string) (networkid.PortalID, error) {
+	var portal string
+	err := s.db.QueryRow(ctx, `SELECT portal_id FROM email_thread WHERE login_id=$1 AND thread_id=$2`, s.loginID, threadID).Scan(&portal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return networkid.PortalID(portal), err
+}
+
+func (s *store) putThread(ctx context.Context, threadID string, portal networkid.PortalID) error {
+	if threadID == "" {
+		return nil
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO email_thread (login_id, thread_id, portal_id) VALUES ($1, $2, $3)
+		ON CONFLICT (login_id, thread_id) DO NOTHING`, s.loginID, threadID, string(portal))
+	return err
+}

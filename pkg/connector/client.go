@@ -1,0 +1,258 @@
+// matrix-email-bridge - A Matrix-email puppeting bridge for Fastmail.
+// Copyright (C) 2026 Grayson Adams
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package connector
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/status"
+
+	"github.com/312-dev/matrix-email-bridge/pkg/jmap"
+)
+
+const (
+	EmailBadCredentials status.BridgeStateErrorCode = "email-bad-credentials"
+	EmailConnectError   status.BridgeStateErrorCode = "email-connect-error"
+	EmailDisconnected   status.BridgeStateErrorCode = "email-transient-disconnect"
+)
+
+func init() {
+	status.BridgeStateHumanErrors.Update(status.BridgeStateErrorMap{
+		EmailBadCredentials: "Fastmail rejected the API token, please log in again",
+		EmailConnectError:   "Could not reach Fastmail",
+		EmailDisconnected:   "Lost the push connection to Fastmail, reconnecting",
+	})
+}
+
+type EmailClient struct {
+	Main      *EmailConnector
+	UserLogin *bridgev2.UserLogin
+	API       MailAPI
+	store     *store
+
+	// Identities and mailboxes, refreshed on connect.
+	accountLock sync.RWMutex
+	identities  []jmap.Identity
+	mailboxes   map[string]string // role -> mailbox id
+
+	dir *directory
+
+	stopLock sync.Mutex
+	stop     context.CancelFunc
+	// Serialises Email/changes runs so pushes never race each other.
+	syncLock sync.Mutex
+
+	pending *pendingQueue
+}
+
+var (
+	_ bridgev2.NetworkAPI           = (*EmailClient)(nil)
+	_ bridgev2.NetworkAPIWithUserID = (*EmailClient)(nil)
+)
+
+func (ec *EmailConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
+	meta := login.Metadata.(*UserLoginMetadata)
+	client := ec.newClient(login, ec.newMailAPI(meta.Token))
+	login.Client = client
+	return nil
+}
+
+func (ec *EmailConnector) newClient(login *bridgev2.UserLogin, api MailAPI) *EmailClient {
+	c := &EmailClient{
+		Main:      ec,
+		UserLogin: login,
+		API:       api,
+		mailboxes: map[string]string{},
+		dir:       newDirectory(),
+	}
+	if ec.Bridge != nil && ec.Bridge.DB != nil {
+		c.store = &store{db: ec.Bridge.DB.Database, loginID: string(login.ID)}
+	}
+	c.pending = newPendingQueue(c)
+	return c
+}
+
+func (c *EmailClient) meta() *UserLoginMetadata {
+	return c.UserLogin.Metadata.(*UserLoginMetadata)
+}
+
+// GetUserID is the user's own ghost id, named after the default identity.
+func (c *EmailClient) GetUserID() networkid.UserID {
+	if id := c.defaultIdentity(); id != nil {
+		return makeUserID(id.Email)
+	}
+	return makeUserID(c.UserLogin.RemoteName)
+}
+
+func (c *EmailClient) IsLoggedIn() bool {
+	return c.meta().Token != ""
+}
+
+func (c *EmailClient) IsThisUser(ctx context.Context, userID networkid.UserID) bool {
+	return c.isMine(addressFromUserID(userID))
+}
+
+func (c *EmailClient) Connect(ctx context.Context) {
+	if !c.IsLoggedIn() {
+		c.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateBadCredentials, Error: EmailBadCredentials})
+		return
+	}
+	c.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnecting})
+	if err := c.refreshAccount(ctx); err != nil {
+		c.reportError(err)
+		return
+	}
+	c.stopLock.Lock()
+	if c.stop != nil {
+		c.stop()
+	}
+	runCtx, cancel := context.WithCancel(c.UserLogin.Log.WithContext(c.Main.Bridge.BackgroundCtx))
+	c.stop = cancel
+	c.stopLock.Unlock()
+
+	c.pending.restore(runCtx)
+	go c.runPush(runCtx)
+}
+
+// refreshAccount loads identities, mailbox roles and contact cards.
+func (c *EmailClient) refreshAccount(ctx context.Context) error {
+	ids, err := c.API.Identities(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to fetch identities: %w", err)
+	}
+	mbs, err := c.API.Mailboxes(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to fetch mailboxes: %w", err)
+	}
+	roles := map[string]string{}
+	for _, mb := range mbs {
+		if mb.Role != "" {
+			roles[mb.Role] = mb.ID
+		}
+	}
+	c.accountLock.Lock()
+	c.identities = ids
+	c.mailboxes = roles
+	c.accountLock.Unlock()
+	return c.loadCards(ctx)
+}
+
+func (c *EmailClient) reportError(err error) {
+	if errors.Is(err, jmap.ErrUnauthorized) {
+		c.UserLogin.BridgeState.Send(status.BridgeState{
+			StateEvent: status.StateBadCredentials,
+			Error:      EmailBadCredentials,
+			Info:       map[string]any{"go_error": err.Error()},
+		})
+		return
+	}
+	c.UserLogin.BridgeState.Send(status.BridgeState{
+		StateEvent: status.StateUnknownError,
+		Error:      EmailConnectError,
+		Info:       map[string]any{"go_error": err.Error()},
+	})
+}
+
+func (c *EmailClient) Disconnect() {
+	c.stopLock.Lock()
+	defer c.stopLock.Unlock()
+	if c.stop != nil {
+		c.stop()
+		c.stop = nil
+	}
+	c.pending.stopTimers()
+}
+
+// LogoutRemote drops the token. Fastmail API tokens are revoked only from
+// Fastmail's settings page; there is no API for it.
+func (c *EmailClient) LogoutRemote(ctx context.Context) {
+	c.Disconnect()
+	c.meta().Token = ""
+}
+
+// mailbox is the id of the mailbox with a role (inbox, sent, drafts, trash,
+// junk), or "".
+func (c *EmailClient) mailbox(role string) string {
+	c.accountLock.RLock()
+	defer c.accountLock.RUnlock()
+	return c.mailboxes[role]
+}
+
+func (c *EmailClient) getIdentities() []jmap.Identity {
+	c.accountLock.RLock()
+	defer c.accountLock.RUnlock()
+	return c.identities
+}
+
+// defaultIdentity is the one Fastmail will not let you delete (the account's
+// own address), else the first.
+func (c *EmailClient) defaultIdentity() *jmap.Identity {
+	ids := c.getIdentities()
+	for i := range ids {
+		if !ids[i].MayDelete && !strings.HasPrefix(ids[i].Email, "*") {
+			return &ids[i]
+		}
+	}
+	for i := range ids {
+		if !strings.HasPrefix(ids[i].Email, "*") {
+			return &ids[i]
+		}
+	}
+	return nil
+}
+
+// identityFor finds the identity that may send as address: an exact one, or
+// a wildcard ("*@example.org") covering its domain.
+func identityFor(ids []jmap.Identity, address string) *jmap.Identity {
+	address = normalizeAddress(address)
+	if address == "" {
+		return nil
+	}
+	for i := range ids {
+		if normalizeAddress(ids[i].Email) == address {
+			return &ids[i]
+		}
+	}
+	_, domain, _ := strings.Cut(address, "@")
+	for i := range ids {
+		if strings.EqualFold(ids[i].Email, "*@"+domain) {
+			return &ids[i]
+		}
+	}
+	return nil
+}
+
+// isMine reports an address the user can send as.
+func (c *EmailClient) isMine(address string) bool {
+	return identityFor(c.getIdentities(), address) != nil
+}
+
+func (c *EmailClient) senderFor(address string) bridgev2.EventSender {
+	if c.isMine(address) {
+		return bridgev2.EventSender{IsFromMe: true, SenderLogin: c.UserLogin.ID, Sender: makeUserID(address)}
+	}
+	return bridgev2.EventSender{Sender: c.ghostIDFor(address)}
+}
+
+var nowFunc = time.Now
