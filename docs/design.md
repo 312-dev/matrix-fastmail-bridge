@@ -1,0 +1,190 @@
+# Fastmail email bridge: design
+
+Status: design agreed 2026-12-05; build in progress.
+
+## Givens (from reading, 2026-12-05)
+
+- Built like matrix-xbox-bridge and macoun-matrix: mautrix-go bridgev2, Go.
+- Fastmail JMAP offers `urn:ietf:params:jmap:mail`, `submission` and `contacts`; the
+  fastmail MCP in ~/repos/mcp-gateway/servers/fastmail already uses all three.
+- Seam (FluffyChat fork, /mnt/c/src/fluffychat, branch feat/integration2) talks to bridges
+  through bridgev2 provisioning proxied at
+  `{homeserver}/_matrix/client/unstable/net.graysons.bridge/{name}/v3/...`, with names in
+  `provisionedBridgeNames` (imessage, gmessages, telegram, linkedin, xbox). New Chat merges
+  `GET /v3/contacts` from every bridge and starts chats with `POST /v3/create_dm/{id}`.
+- Seam merged contacts (`im.fluffychat.merged_contacts` account data): one person's rooms
+  across networks in one chat list entry and one merged timeline; at most one room per
+  network; send mode `send_via` or `last_received`; replies stay on their message's network.
+- Merge suggester reads ghost localparts shaped `<prefix>_mailto=3a<address>`, so an email
+  ghost in that shape is recognised. The "Merge with..." candidate rule matches one-to-one
+  chats on the same phone number only, so an email-only room is not a candidate today.
+- Bridge-to-Seam contract precedent: docs/send-handle.md (state event + provisioning
+  endpoint) in macoun-matrix.
+
+## Standing principle (Grayson, 2026-12-05)
+
+Everything must scale beyond email to every bridged network and use Matrix-wide conventions,
+not email-only ones. Layering:
+- Bridge: one room per person per network; folds that person's identifiers on the network
+  into it. Publishes identifiers as URIs (`mailto:`, `tel:`) on the ghost profile, which
+  bridgev2 already does for every bridge (`Identifiers` in the Beeper profile extra:
+  remote_id, identifiers, service, network), and `m.bridge` state (MSC2346) per room.
+- Client (Seam): the cross-network person, keyed on those URIs, in its namespaced account
+  data. No email-specific code.
+- Shared contract for all our bridges, not per bridge: one identifiers state event and
+  provisioning endpoint (list, add, remove, which one replies use), generalising
+  send-handle. Name and shape to settle when its decision comes up.
+
+## Config toggles (Grayson, 2026-12-05: cheap ones become bridge config)
+
+| Ruling | Key | Default |
+|---|---|---|
+| 3 | `backfill.initial_batch`, `backfill.max_age` | 50, unset (everything) |
+| 5a | `send_delay_seconds` (0 = immediate), `pending_reaction` | 60, on |
+| 7 | `strip_quotes`, `strip_signatures`, `attach_original` | on, on, on |
+| 9 | `bridge_group_threads` | on |
+| 10 | `min_inline_image_kb`, `max_attachment_mb` | 10, homeserver limit |
+| 11 | `sync_read_state`, `sync_flags_as_pins` | on, on |
+| 12 | `sync_deletes` | on |
+| 13 | `remote_avatar_lookup` (Gravatar/BIMI) | off |
+| 16 | `default_notifications` (`all` or `quiet`) | all |
+| 21 | `send_corrections` | off |
+| 22 | `bridge_list_mail` | off |
+
+Deliberately not toggles (a second code path each): 1a address storage, 4 push, 5 threading,
+8 subjects. New rulings get checked against this rule as they land.
+
+## Rulings
+
+(one per decision, in order)
+
+1. **Room model (2026-12-05): one room per person.** A room holds a set of the person's
+   addresses. The set starts from their Fastmail contact card (or the one address, when there
+   is no card) and the user can add more addresses to the chat by hand. Mail from or to any
+   address in the set lands in that room. Ghost named after the primary address in the
+   `email_mailto=3a<address>` shape so Seam's merge suggester recognises it.
+1a. **Hand-added addresses (2026-12-05): saved to the Fastmail contact card.** The card is
+   the source of truth: adding an address in Seam writes it to the card (creating a card if
+   none exists), and card edits made anywhere (Fastmail web, phone) add or remove addresses
+   from the chat. Bridge needs contacts write access. Seam reaches it through a provisioning
+   endpoint, and the bridge publishes the address list as a state event (send-handle
+   pattern). The Matrix spec does not govern either choice.
+2. **Adding people (2026-12-05): only by starting them in Seam.** New Chat row, pick the
+   network in the start sheet, bridge creates the room and backfills, through the standard
+   bridgev2 `GET /v3/contacts` and `POST /v3/create_dm`. Mail from people never started stays
+   in Fastmail only. No Fastmail contact-group automation (does not scale to other networks).
+   New Chat row with many addresses: first address plus "+N more"; search matches any of them.
+3. **History (2026-12-05): recent first, rest in the background.** Newest ~50 emails on
+   creation, then the bridgev2 backfill queue imports everything older in batches, so the
+   whole history ends up in Matrix and searchable. Trash and Spam skipped; sent mail comes in
+   as the user's own messages.
+4. **Live mail (2026-12-05): JMAP EventSource.** One outbound server-sent events connection
+   to Fastmail; on reconnect, `Email/changes` from the last saved state so nothing is missed.
+   No public endpoint, no polling.
+5. **Which email thread a message joins (2026-12-05): thread-aware.** A plain message
+   continues the most recent email thread with that person ("Re: <subject>", In-Reply-To and
+   References set). A Matrix reply (`m.in_reply_to`) to a specific email answers that email,
+   sent to the address it came from. Never one new email per chat message.
+   Prior art: postmoogle maps email threads to Matrix threads (m.thread); famedly-email-bridge
+   collects messages for a time window before sending one email.
+5a. **Cooldown (2026-12-05): grouping, one growing message.** The bridge holds outgoing mail
+   for a debounce window (default 60 s, a setting; reset by every new line or edit), then
+   sends one email. Seam appends new lines to the waiting message as native edits
+   (`m.replace`), so every client sees one message, "(edited)". Waiting is signalled with spec
+   features only: bridge-bot ⏳ reaction (removed on send) and a delivery receipt
+   (`delivery_receipts`). Seam additionally draws a countdown and Send now; other clients use
+   the `send-now` bridge command. Edits and deletes before the timer fires change the email.
+   Cancelling the whole pending email: delete the waiting message, Seam's countdown badge
+   "Cancel", or the `cancel` bridge command in any client (2026-12-05). After the timer
+   fires the email is handed to Fastmail and cannot be recalled; no second undo-send delay.
+   Separate messages from other clients are grouped too. Rejected: holding the homeserver's
+   acknowledgement (no spec mechanism; MSC4140 delayed events is opt-in in Synapse, unstable,
+   invisible to the bridge and to other clients).
+6. **Sending address (2026-12-05): the iMessage send-handle rule.** Per chat: chosen address,
+   else the one they last wrote to, else the default Fastmail identity. Candidates are the
+   Fastmail identities (incl. aliases). Same state event and provisioning endpoint shape as
+   send-handle, as part of the shared all-bridge contract; Seam's existing send-from menu
+   shows it; other clients use the `send-from` command.
+7. **Email body (2026-12-05): cleaned, original attached.** Strip quoted history, signature
+   and legal footer; keep formatting as Matrix `formatted_body` HTML (links, bold, lists);
+   attach the full original as an `.html` file (Seam may render it in a reader). Trimming is
+   heuristic, which is why the original is always attached.
+9. **Group emails (2026-12-05): their own group chat.** One group room per set of people
+   (you + everyone on To/CC), named after them; subjects mark separate threads inside it.
+   Typing is reply-all with To and CC preserved; a label above the composer shows who it goes
+   to. Someone newly CC'd joins with a notice. Replying to one person happens from their own
+   chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only
+   threads including at least one added person are bridged. All plain Matrix (rooms,
+   members, notices).
+8. **Subjects (2026-12-05): set on demand.** Matrix has no per-message subject. Shown as a
+   bold first line (`**Subject**` / `<strong>`) on the first message of each email thread,
+   as macoun-matrix renders iMessage subjects, plus an exact copy in a namespaced custom key
+   for Seam's styling and the bridge's own use. Replies do not repeat it. New thread with a
+   subject: Seam's "S" button (sets the key) or the `subject <text>` bridge command in any
+   client; without one, messages continue the latest thread (ruling 5).
+10. **Attachments (2026-12-05): real attachments only.** Each attached file or photo is its
+   own image/file part below the email text (bridgev2 multi-part message). Tracking pixels,
+   logos, signature icons and small layout images are skipped (still in the attached
+   original). Outgoing files join the pending grouped email (5a). Over the homeserver upload
+   limit: a note linking the email in Fastmail.
+11. **Read state and flags (2026-12-05): both synced both ways.** Matrix read receipt marks
+   the emails `$seen`; reading in Fastmail marks the room read via double puppeting. Never
+   send MDN read receipts to senders. Fastmail flag (`$flagged`) maps to a pinned message
+   (`m.room.pinned_events`) in both directions.
+12. **Delete and archive (2026-12-05): deletes sync both ways; archive does not.** Matrix
+   redaction moves the email to Fastmail Trash; deleting in Fastmail redacts the chat
+   message. Only the user's copy; sent mail cannot be unsent, except a message still in the
+   cooldown, which is cancelled. Archiving in Fastmail leaves the chat alone; Seam never
+   moves Fastmail folders.
+13. **Names and pictures (2026-12-05): local only.** Name: contact card, else the From
+   display name, else the address; kept in sync. Picture: contact card photo, else initials.
+   No outside lookups by default (`remote_avatar_lookup` off).
+14. **Search (2026-12-05): Matrix search only.** Portal rooms unencrypted like the other
+   bridges (only the Xbox bridge sets `encryption.allow: true`, for its login DM), so Synapse
+   server-side search works in every client and covers the full backfilled history of added
+   people. Mail from others: Fastmail's own search. Plaintext in Synapse's database, as with
+   the other bridges.
+15. **Merging with other networks (2026-12-05): match on any shared identifier.** The bridge
+   publishes every email and phone number on the contact card as ghost identifiers
+   (`mailto:`/`tel:` in the bridgev2 profile identifiers). Seam change (design note, not
+   requested): merge candidates and suggestions match on any shared `tel:` or `mailto:`
+   identifier instead of phone only; still suggest-then-accept. Existing send modes apply in
+   the merged screen.
+16. **Notifications (2026-12-05): like any chat.** New email rooms keep the default push
+   rules; per-room mute in any client. Toggle `default_notifications: all | quiet` (quiet
+   sets the room to mentions-only via double puppeting), default `all`.
+17. **Shared contract (2026-12-05): one generic contract for all bridges.** State event
+   `net.graysons.bridge.identifiers`, state_key "", content version 1: `network`, `theirs`
+   (list of `{uri, source: card|added|seen, last_wrote_from}`), `send_from`, `reason`,
+   `available`, `changeable`. Provisioning `GET`/`PUT .../v3/identifiers/{roomID}` (read,
+   set send_from) and `POST`/`DELETE` to add or remove one of theirs. Email bridge ships it
+   first; macoun-matrix adds it beside `send_handle` and retires `send_handle` once Seam has
+   moved over. Exact error codes follow the send-handle table.
+18. **Login (2026-12-05): the standard bridgev2 login flow, one token-paste step.** The
+   Matrix spec defines homeserver login only; bridgev2 login flows are the bridge-side
+   standard (bot `login` command in any client, provisioning `/v3/login/*` for Seam). Needs
+   a NEW dedicated Fastmail API token with Email (full), Email submission and Contacts.
+   Checked 2026-12-05 by read-only session lookup: `2fa-notify` has mail only and
+   `portfolio-site` mail + submission; neither has contacts, and sharing would tie
+   revocation together. Vault copy: `op://Production/Fastmail API token: email-bridge`
+   (to create when building).
+19. **Forwarding (2026-12-05): copies, plus a `forward` command.** Matrix has no forward
+   relation; client forwards arrive as ordinary new messages and follow rules 5 and 5a.
+   Replying to an email with `forward <address or added person>` sends a real "Fwd:" email
+   with the original text, headers and attachments. Seam may offer it as "Forward as email"
+   in the message menu.
+20. **Reactions (2026-12-05): stay on the Matrix side.** The bridge ignores reactions to
+   emails; nothing is sent. (The bridge's own ⏳ from 5a is unaffected.)
+21. **Edits after sending (2026-12-05): refused visibly.** Room features declare sent
+   messages not editable (Seam hides Edit); in other clients the edit gets bridgev2's
+   standard "not delivered" error notice. Toggle `send_corrections` (send the new text as a
+   "Correction:" reply), default off.
+22. **Automatic mail (2026-12-05): handled by type.** Out-of-office (`Auto-Submitted:
+   auto-replied`): an `m.notice`, no notification. Bounces: attached to the user's own
+   message as a failure (⚠️ + standard error notice). Mailing-list posts (`List-Id`): left
+   out of person chats, stay in Fastmail; toggle `bridge_list_mail`, default off.
+
+## Open, in order
+
+(none; design walkthrough complete 2026-12-05)
+
