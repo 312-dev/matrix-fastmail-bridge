@@ -62,7 +62,7 @@ func (c *EmailClient) wrapPerson(ctx context.Context, p *person) (*bridgev2.Reso
 	if err != nil {
 		return nil, err
 	}
-	resp := &bridgev2.ResolveIdentifierResponse{Ghost: ghost, UserID: userID, UserInfo: c.userInfoFor(p)}
+	resp := &bridgev2.ResolveIdentifierResponse{Ghost: ghost, UserID: userID, UserInfo: c.ghostInfo(ghost, p)}
 	portalID, err := c.existingPersonPortal(ctx, p)
 	if err != nil {
 		return nil, err
@@ -105,10 +105,13 @@ func (c *EmailClient) ResolveIdentifier(ctx context.Context, identifier string, 
 	if err != nil {
 		return nil, err
 	}
+	info := c.personChatInfo(p, meta.CardID)
+	// The caller waits for the room, so its history follows it (history.go).
+	c.deferHistory(info)
 	resp.Chat = &bridgev2.CreateChatResponse{
 		PortalKey:  portal.PortalKey,
 		Portal:     portal,
-		PortalInfo: c.personChatInfo(p, meta.CardID),
+		PortalInfo: info,
 	}
 	return resp, nil
 }

@@ -112,6 +112,28 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   bridgev2's room creation with the user's own address as the DM ghost, and
   Fastmail's two copies of a self-send, are not yet seen live.
 
+- New Chat without the wait (`history.go`): a room made by `create_dm`
+  (or `resolve_identifier` with `createChat`, `start-chat`) is marked
+  `HistoryPending`, and its creation queues a chat resync into the room's
+  event queue before the homeserver makes the room; the creation's own
+  backfill returns nothing and the resync runs the same forward backfill,
+  so the call answers once the room exists, and live mail that arrives
+  during creation or a message sent meanwhile is handled after the
+  history (otherwise bridgev2 would cut off the history older than it).
+  The mark clears when the history is sent; at connect, marked rooms are
+  queued again before live mail.
+  Found live 2026-12-06: a note-to-self `create_dm` answered after 12.25 s.
+  Tested end to end against an in-process bridgev2 Bridge with a fake
+  homeserver (`bridge_test.go`, `createdm_test.go`), not yet on the box.
+- Missing avatars (`people.go` `ghostInfo`): a ghost whose avatar failed
+  to fetch is not refetched by bridgev2 before each message it sends.
+  Reproduced in the fakes with `remote_avatar_lookup` on and Gravatar
+  answering 404 (5 notes: 7 ghost updates and 8 Gravatar requests, now 1
+  and 1); with the lookup off nothing is refetched. That the live note-to-
+  self backfill's ~17 "Updating ghost info in IfNecessary call" lines are
+  this needs those lines to show `has_avatar: false, avatar_set: false`
+  next to "Failed to reupload avatar".
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

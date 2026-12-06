@@ -1,7 +1,8 @@
 package connector
 
 // History (ruling 3). bridgev2 asks for the newest emails when a room is
-// created (forward, no anchor) and for older ones through its backfill queue
+// created (forward, no anchor), or right after creation for a room the user
+// is waiting on (history.go), and for older ones through its backfill queue
 // (backward from the oldest bridged message). Each page queries the
 // conversation's addresses newest first, outside Trash and Spam, and keeps
 // only the emails that route to this room, so history lands where the same
@@ -102,11 +103,16 @@ func (c *EmailClient) backfillBase(before, after *time.Time) jmap.EmailFilter {
 
 func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	portal := params.Portal
+	resp := &bridgev2.FetchMessagesResponse{Forward: params.Forward}
+	handled, done := c.deferredFetch(ctx, params)
+	if handled {
+		return resp, nil
+	}
+	resp.CompleteCallback = done
 	addresses, err := c.conversationAddresses(ctx, portal)
 	if err != nil {
 		return nil, err
 	}
-	resp := &bridgev2.FetchMessagesResponse{Forward: params.Forward}
 	if len(addresses) == 0 {
 		return resp, nil
 	}

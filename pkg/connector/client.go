@@ -160,6 +160,8 @@ func (c *EmailClient) Connect(ctx context.Context) {
 	c.stopLock.Unlock()
 
 	c.pending.restore(runCtx)
+	// Queued before live mail, so history stays older than it.
+	c.resumeHistory(runCtx)
 	go c.sweepRoomState(runCtx)
 	go c.resyncGhosts(runCtx)
 	go func() {

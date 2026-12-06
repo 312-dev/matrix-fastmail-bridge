@@ -223,7 +223,9 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    A card-backed ghost is checked at connect and after each contact change and updated
    when its name or picture differs (`resyncGhosts`), so a renamed card or an address that
    moved to another card needs no new mail; only existing ghosts are touched.
-   No outside lookups by default (`remote_avatar_lookup` off).
+   No outside lookups by default (`remote_avatar_lookup` off). A picture that cannot be
+   fetched (no Gravatar for the address) is tried once per ghost and avatar id, not again
+   for every email the ghost sent.
 14. **Search (2026-12-05): Matrix search only.** Portal rooms unencrypted like the other
    bridges (only the Xbox bridge sets `encryption.allow: true`, for its login DM), so Synapse
    server-side search works in every client and covers the full backfilled history of added
@@ -308,7 +310,14 @@ under the `fastmail` login (the same calls Seam's New Chat makes for other netwo
   ghost (`fastmail_mailto=3a<address>`), the name and the `mailto:`/`tel:` identifiers,
   plus the room if a chat already exists.
 - `POST /_matrix/provision/v3/create_dm/{identifier}` creates the room (or returns the
-  existing one) and backfills it.
+  existing one) and answers as soon as the room exists; its history (the newest
+  `backfill.initial_batch` emails) follows in the background, oldest first. Mail that
+  arrives while the room is made, and a message the user sends meanwhile, are handled after
+  it, so every history event is older than them. A restart before the history is in sends
+  it at the next connect. `resolve_identifier` with `createChat` and the `start-chat`
+  command do the same. Found live 2026-12-06: a note-to-self `create_dm` took 12 s, 4 s
+  of it the history query and 7 s sending the history, with Seam on "Loading..."
+  throughout.
 
 `{identifier}` may be a bare address, a `mailto:` URI or `Name <address>` (the name is used
 when no contact card names the person); a phone number or `tel:` URI works only when a

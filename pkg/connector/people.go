@@ -441,9 +441,24 @@ func (c *EmailClient) GetUserInfo(ctx context.Context, ghost *bridgev2.Ghost) (*
 		return nil, fmt.Errorf("ghost id %q is not a mailto: address", ghost.ID)
 	}
 	if c.isMine(address) {
-		return c.userInfoFor(c.selfPerson(address)), nil
+		return c.ghostInfo(ghost, c.selfPerson(address)), nil
 	}
-	return c.userInfoFor(c.dir.personFor(address, ghost.Name)), nil
+	return c.ghostInfo(ghost, c.dir.personFor(address, ghost.Name)), nil
+}
+
+// ghostInfo is userInfoFor(p) for an existing ghost, without an avatar the
+// ghost already tried and failed to fetch (same id, nothing uploaded, as
+// for an address with no Gravatar). bridgev2 asks for a ghost's info before
+// each message it sends while the ghost's avatar is not set, and fetches
+// the avatar again every time; without the avatar it marks it set, so one
+// failed fetch is not repeated for every email. A new avatar id (a changed
+// card photo) is fetched as usual.
+func (c *EmailClient) ghostInfo(ghost *bridgev2.Ghost, p *person) *bridgev2.UserInfo {
+	info := c.userInfoFor(p)
+	if info.Avatar != nil && ghost != nil && ghost.AvatarID == info.Avatar.ID && ghost.AvatarMXC == "" {
+		info.Avatar = nil
+	}
+	return info
 }
 
 // resolvePerson reads a start-chat identifier: an address (bare, mailto: or

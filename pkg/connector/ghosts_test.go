@@ -2,6 +2,9 @@ package connector
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -105,5 +108,45 @@ func TestCardChangeResyncsChangedGhosts(t *testing.T) {
 	}
 	if got := syncs.get("nobody@example.net"); len(got) != 0 {
 		t.Errorf("person without a ghost synced as %v; that would create one", got)
+	}
+}
+
+// countingTransport answers every request with 404 and counts them.
+type countingTransport struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (ct *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	ct.mu.Lock()
+	ct.n++
+	ct.mu.Unlock()
+	return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+}
+
+func (ct *countingTransport) count() int {
+	ct.mu.Lock()
+	defer ct.mu.Unlock()
+	return ct.n
+}
+
+// A ghost whose avatar cannot be fetched (no Gravatar for the address) is
+// not looked up again for every message it sent. Found live 2026-12-06:
+// the backfill of a note-to-self room logged "Updating ghost info in
+// IfNecessary call" for each note, about 0.2 s apiece.
+func TestMissingAvatarNotRefetchedPerMessage(t *testing.T) {
+	tb := newTestBridge(t, nil, func(ec *EmailConnector) { ec.Config.RemoteAvatarLookup = true })
+	ct := &countingTransport{}
+	tb.c.Main.http = &http.Client{Transport: ct}
+	selfNotes(tb.mail.fakeMail, 5)
+
+	resp := <-createDM(tb, "me@example.org")
+	waitFor(t, "history to fill the room", func() bool { return len(tb.hs.messages(resp.DMRoomID)) == 5 })
+	// Once, to mark the missing avatar as settled.
+	if n := tb.logs.count("Updating ghost info in IfNecessary call"); n > 1 {
+		t.Errorf("ghost info updated %d times for 5 notes", n)
+	}
+	if n := ct.count(); n > 1 {
+		t.Errorf("Gravatar asked %d times for one address", n)
 	}
 }

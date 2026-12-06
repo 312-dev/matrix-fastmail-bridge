@@ -77,6 +77,11 @@ type PortalMetadata struct {
 	PublishedHandles string `json:"published_handles,omitempty"`
 	// The capabilities state event content last sent to the room.
 	PublishedCapabilities string `json:"published_capabilities,omitempty"`
+
+	// HistoryPending marks a room created for a user who is waiting on it
+	// (create_dm) whose first history has not been sent yet (see
+	// history.go).
+	HistoryPending bool `json:"history_pending,omitempty"`
 }
 
 // MessageMetadata is kept on the first part of every bridged email, and on

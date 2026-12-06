@@ -1,5 +1,12 @@
 # Unreleased
 
+* New Chat answers as soon as the room exists instead of after its
+  history: the newest emails fill in right after, oldest first, and a
+  message typed meanwhile goes out after them. A room whose history was
+  cut short by a restart gets it at the next connect.
+* With `remote_avatar_lookup` on, an address without a Gravatar is looked
+  up once, not again for every email in a backfill.
+
 * A waiting email shows ⏳, 📤 and ❌ from the bridge bot on its newest
   message, in every client: react 📤 to send it now or ❌ to cancel it.
   A cancel marks the messages failed ("Cancelled") and the bot posts
