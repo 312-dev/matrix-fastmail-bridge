@@ -10,6 +10,7 @@ import (
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/provisionutil"
+	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -67,6 +68,14 @@ func TestCreateDMAnswersBeforeHistory(t *testing.T) {
 	if got := tb.hs.messages(room); len(got) != 0 {
 		t.Fatalf("%d messages sent before create_dm answered", len(got))
 	}
+	// Found live 2026-12-06: a create_dm room had no capabilities state;
+	// it was sent only by the connect sweep and after bridged mail.
+	if n := tb.stateEvents(room, capabilitiesStateType); n != 1 {
+		t.Errorf("%d capabilities state events when create_dm answered, want 1", n)
+	}
+	if n := tb.stateEvents(room, identifiersStateType); n != 1 {
+		t.Errorf("%d identifiers state events when create_dm answered, want 1", n)
+	}
 
 	// The history query is still waiting; once Fastmail answers, the notes
 	// arrive oldest first with their own times.
@@ -82,6 +91,19 @@ func TestCreateDMAnswersBeforeHistory(t *testing.T) {
 		}
 	}
 	waitFor(t, "the pending history mark to clear", func() bool { return !tb.historyPending(t, room) })
+	if n := tb.stateEvents(room, capabilitiesStateType); n != 1 {
+		t.Errorf("%d capabilities state events after history, want 1", n)
+	}
+}
+
+func (tb *testBridge) stateEvents(room id.RoomID, t event.Type) int {
+	n := 0
+	for _, e := range tb.hs.sent() {
+		if e.Room == room && e.Type == t {
+			n++
+		}
+	}
+	return n
 }
 
 func (tb *testBridge) historyPending(t *testing.T, room id.RoomID) bool {
@@ -185,6 +207,9 @@ func TestCreateDMWithoutHistory(t *testing.T) {
 	if n := len(tb.hs.messages(resp.DMRoomID)); n != 0 {
 		t.Errorf("%d messages in a room with no mail", n)
 	}
+	if n := tb.stateEvents(resp.DMRoomID, capabilitiesStateType); n != 1 {
+		t.Errorf("%d capabilities state events in a room with no mail, want 1", n)
+	}
 	if again := <-createDM(tb, "bob@example.net"); again.DMRoomID != resp.DMRoomID || again.JustCreated {
 		t.Errorf("second create_dm %+v, want the same room", again)
 	}
@@ -280,4 +305,29 @@ func TestOwnAliasesNeedNoGhosts(t *testing.T) {
 	if n := tb.logs.count("Updating ghost info in IfNecessary call"); n > 1 {
 		t.Errorf("ghost info updated %d times for 4 messages from the user", n)
 	}
+}
+
+// A room created by a remote event with no handler of its own after it
+// (the group resync live mail queues for a new group) gets its room state
+// at creation too.
+func TestRoomStateAtEveryCreation(t *testing.T) {
+	tb := newTestBridge(t, nil, nil)
+	people := []string{"addr:bob@example.net", "addr:carol@example.net"}
+	key := tb.c.portalKey(groupPortalID(people))
+	if err := tb.c.store.putGroup(context.Background(), key.ID, people); err != nil {
+		t.Fatal(err)
+	}
+	tb.c.queue(&simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{Type: bridgev2.RemoteEventChatResync, PortalKey: key, CreatePortal: true},
+		ChatInfo:  tb.c.groupChatInfo(people),
+	})
+	var room id.RoomID
+	waitFor(t, "the group room", func() bool {
+		p, _ := tb.br.DB.Portal.GetByKey(context.Background(), key)
+		if p != nil {
+			room = p.MXID
+		}
+		return room != ""
+	})
+	waitFor(t, "the group room's capabilities", func() bool { return tb.stateEvents(room, capabilitiesStateType) == 1 })
 }

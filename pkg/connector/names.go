@@ -45,7 +45,8 @@ var capabilitiesContent = json.RawMessage(`{"subject":2,"cooldown":2}`)
 // publishRoomState sends the room state a portal carries besides what
 // bridgev2 sends: its identifiers (publishIdentifiers), its send handles
 // (publishHandles), its capabilities and, for a group, the generated-name
-// marker. It runs after a room's events are handled.
+// marker. It runs when a room is created (from its first backfill call,
+// FetchMessages) and after a room's events are handled.
 func (c *EmailClient) publishRoomState(ctx context.Context, portal *bridgev2.Portal) {
 	c.publishIdentifiers(ctx, portal)
 	c.publishHandles(ctx, portal)

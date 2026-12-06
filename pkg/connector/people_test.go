@@ -26,6 +26,8 @@ func newTestClient(t *testing.T) (*EmailClient, *fakeMail) {
 	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "u1", RemoteName: "me@example.org", Metadata: &UserLoginMetadata{Token: "tok", AccountID: "u1"}}}
 	c := ec.newClient(login, fm)
 	c.store = newTestStore(t)
+	// No homeserver: room state and notices go to a recorder.
+	c.out = newFakeOutbox()
 	if err := c.refreshAccount(context.Background()); err != nil {
 		t.Fatal(err)
 	}

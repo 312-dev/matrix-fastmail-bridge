@@ -1,5 +1,7 @@
 # Unreleased
 
+* Every new room has its `net.graysons.email.capabilities` and
+  identifiers state as soon as it exists, New Chat rooms included.
 * Mail forwarded by addy.io (From rewritten to an alias at one of your
   domains) is no longer bridged as a note to self, or at all.
   `clean-alias-mail [--apply]` removes forwards bridged before.

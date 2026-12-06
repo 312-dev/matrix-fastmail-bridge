@@ -26,9 +26,9 @@ through the API, since every message goes to everyone in the thread.
 ## State event
 
 Type `net.graysons.bridge.identifiers`, state key `""`, sent by the bridge
-bot with a room's first bridged message (and when a VIP's room is created),
-then whenever the content changes. A room without it has no record yet; use
-`GET` instead.
+bot when the room is created, then whenever the content changes. A room
+created before 2026-12-06 that has had no mail since may lack it; use `GET`
+there.
 
 ```json
 {

@@ -104,6 +104,13 @@ func (c *EmailClient) backfillBase(before, after *time.Time) jmap.EmailFilter {
 func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	portal := params.Portal
 	resp := &bridgev2.FetchMessagesResponse{Forward: params.Forward}
+	if params.Forward && params.AnchorMessage == nil {
+		// bridgev2 makes this call inside room creation, right after the
+		// room exists, whatever created it (create_dm included, which has
+		// no event to hang it on), so the room's own state goes out here.
+		// Each event is sent only when its content changed.
+		c.publishRoomState(ctx, portal)
+	}
 	handled, done := c.deferredFetch(ctx, params)
 	if handled {
 		return resp, nil

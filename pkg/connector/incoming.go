@@ -306,9 +306,8 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 			// A routed person room is a started chat whose room may not exist
 			// yet: VIP rooms wait for their first mail (ensureVIPRooms).
 			CreatePortal: true,
-			// Rooms get their identifiers state event (and a group its
-			// generated-name marker) with their first message; each is only
-			// sent again when its content changes.
+			// Room state goes out when a room is created (FetchMessages) and
+			// again here, each event only when its content changed.
 			PostHandleFunc: c.publishRoomState,
 			LogContext: func(lc zerolog.Context) zerolog.Context {
 				return lc.Str("email_id", e.ID).Str("thread_id", e.ThreadID)

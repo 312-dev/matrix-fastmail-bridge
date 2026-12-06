@@ -152,6 +152,15 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   the bot kick the aliases' ghosts; the ghosts are not deactivated on
   Synapse. Tested against the in-process bridge only.
 
+- Room state at creation (`backfill.go` FetchMessages): identifiers,
+  handles, capabilities and the group marker go out from the first
+  backfill call bridgev2 makes inside room creation, so every creation
+  path has them at once. Found live 2026-12-06: a create_dm room
+  (`mailto:test@graysonadams.com`) had no
+  `net.graysons.email.capabilities`, since create_dm has no remote event
+  to run publishRoomState after, and the group resync live mail queues
+  had none either until the first message.
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,
@@ -175,8 +184,6 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   edit event a delivery receipt.
 - An email marked unread again in Fastmail is not marked unread in Matrix
   (Matrix has no per-message unread).
-- Rooms started with create_dm get their identifiers state event with their
-  first bridged message; `GET` works before that.
 
 ## Blocked
 
