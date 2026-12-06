@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
@@ -78,8 +79,10 @@ type EmailClient struct {
 	out      outbox
 	// syncGhostFunc replaces the ghost profile update in tests.
 	syncGhostFunc func(ctx context.Context, p *person)
-	saveLogin     func(ctx context.Context)
-	markBounced   func(ctx context.Context, emailID, reason string)
+	// existingPortalFunc replaces the bridge's portal cache in tests.
+	existingPortalFunc func(ctx context.Context, row *database.Portal) *bridgev2.Portal
+	saveLogin          func(ctx context.Context)
+	markBounced        func(ctx context.Context, emailID, reason string)
 }
 
 var (
@@ -100,7 +103,7 @@ func (ec *EmailConnector) newClient(login *bridgev2.UserLogin, api MailAPI) *Ema
 		UserLogin: login,
 		API:       api,
 		mailboxes: map[string]string{},
-		dir:       newDirectory(),
+		dir:       newDirectory(ec.Config.VIPGroup),
 	}
 	if ec.Bridge != nil && ec.Bridge.DB != nil {
 		c.store = &store{db: ec.Bridge.DB.Database, loginID: string(login.ID)}
@@ -157,6 +160,7 @@ func (c *EmailClient) Connect(ctx context.Context) {
 	c.stopLock.Unlock()
 
 	c.pending.restore(runCtx)
+	go c.markGeneratedNames(runCtx)
 	go func() {
 		if err := c.ensureRooms(runCtx); err != nil {
 			c.UserLogin.Log.Err(err).Msg("Failed to create rooms for VIPs and past group threads")

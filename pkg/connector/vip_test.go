@@ -52,8 +52,9 @@ func TestVIPsFromGroupCard(t *testing.T) {
 
 func TestVIPRoomsCreatedAutomatically(t *testing.T) {
 	ctx := context.Background()
-	c, _, l := vipFixture(t)
+	c, fm, l := vipFixture(t)
 	startChat(t, c, "bob@example.net") // already started by hand
+	fm.addEmail(mkEmail("M0", "T0", "alice@example.com", []string{"me@example.org"}, nil))
 	if err := c.ensureVIPRooms(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +81,84 @@ func TestVIPRoomsCreatedAutomatically(t *testing.T) {
 	}
 }
 
+// A room exists only with something in it. A VIP whose mail is all group
+// mail (or who has none yet) is started, so their group threads are found
+// and their mail is bridged, but their own room waits for mail with them
+// alone and is created by it.
+func TestVIPRoomWaitsForItsOwnMail(t *testing.T) {
+	ctx := context.Background()
+	c, fm, l := vipFixture(t)
+	fm.addEmail(mkEmail("M1", "T1", "bob@example.net", []string{"me@example.org", "carol@example.net"}, nil))
+	if err := c.ensureVIPRooms(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.events) != 0 {
+		t.Fatalf("rooms created with nothing to put in them: %v", l.types())
+	}
+	if p, _ := c.store.portalForAddress(ctx, "bob@example.net"); p != "card:C2" {
+		t.Fatalf("VIP not started: %q", p)
+	}
+	r, err := c.routeEmail(ctx, fm.emails["M1"])
+	if err != nil || r == nil || r.kind != portalKindGroup {
+		t.Fatalf("group mail with a VIP: %+v %v", r, err)
+	}
+	// Their first mail alone creates the room.
+	e := mkEmail("M2", "T2", "bob@example.net", []string{"me@example.org"}, nil)
+	r, _ = c.routeEmail(ctx, e)
+	if r == nil || r.portalID != "card:C2" {
+		t.Fatalf("route %+v", r)
+	}
+	c.queueEmail(ctx, e, r, convertOpts{}, true)
+	msg, ok := l.events[len(l.events)-1].(*simplevent.Message[*jmap.Email])
+	if !ok || !msg.CreatePortal {
+		t.Errorf("first mail does not create the VIP's room: %v", l.types())
+	}
+	// The room bridgev2 then creates has no metadata yet; it follows the card.
+	portal := testPortal("card:C2", &PortalMetadata{})
+	info, err := c.GetChatInfo(ctx, portal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info.ExtraUpdates(ctx, portal)
+	if pm := portal.Metadata.(*PortalMetadata); pm.CardID != "C2" || pm.Kind != portalKindPerson {
+		t.Errorf("new VIP room metadata %+v", pm)
+	}
+}
+
 func TestSyncScopeAllCreatesNothing(t *testing.T) {
 	c, _, l := vipFixture(t)
 	c.Main.Config.SyncScope = SyncScopeAll
 	_ = c.ensureVIPRooms(context.Background())
 	if len(l.events) != 0 {
 		t.Errorf("sync_scope all auto-created rooms: %v", l.types())
+	}
+}
+
+// Fastmail keeps an "Autosaved" card beside the curated one, so one address
+// can sit on two cards. The owner must not depend on map order: it picks the
+// person key, which picks the room and the group key, and the ghost's name.
+func TestSharedAddressOwnerIsStable(t *testing.T) {
+	ctx := context.Background()
+	c, fm := newTestClient(t)
+	fm.addCard(&jmap.Card{ID: "D-Pvb", UID: "uid-pea", Name: &jmap.CardName{Full: "Pea"}, Emails: map[string]jmap.CardEmail{"e": {Address: "payton@example.net"}}})
+	fm.addCard(&jmap.Card{ID: "D-Wew", UID: "uid-payton", Name: &jmap.CardName{Full: "Payton Example"}, Emails: map[string]jmap.CardEmail{"e": {Address: "payton@example.net"}}})
+	fm.addCard(&jmap.Card{ID: "D-b", UID: "uid-b", Name: &jmap.CardName{Full: "Second"}, Emails: map[string]jmap.CardEmail{"e": {Address: "dup@example.net"}}, Phones: map[string]jmap.CardPhone{"p": {Number: "+1 312 555 0101"}}})
+	fm.addCard(&jmap.Card{ID: "D-a", UID: "uid-a", Name: &jmap.CardName{Full: "First"}, Emails: map[string]jmap.CardEmail{"e": {Address: "dup@example.net"}}, Phones: map[string]jmap.CardPhone{"p": {Number: "+1 312 555 0101"}}})
+	addVIPs(fm, "uid-payton")
+	if err := c.loadCards(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		if p := c.dir.personFor("payton@example.net", ""); p.CardID != "D-Wew" || p.Name != "Payton Example" {
+			t.Fatalf("round %d: payton owned by %s %q, want the VIP card D-Wew", i, p.CardID, p.Name)
+		}
+		if p := c.dir.personFor("dup@example.net", ""); p.CardID != "D-a" {
+			t.Fatalf("round %d: dup owned by %s, want the lowest id D-a", i, p.CardID)
+		}
+		if p := c.dir.personForPhone("tel:+13125550101"); p == nil || p.CardID != "D-a" {
+			t.Fatalf("round %d: phone owned by %v, want D-a", i, p)
+		}
+		// Any card change rebuilds the index.
+		c.dir.update(nil, nil)
 	}
 }

@@ -139,7 +139,7 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 				Type:           bridgev2.RemoteEventChatResync,
 				PortalKey:      c.portalKey(portalID),
 				CreatePortal:   true,
-				PostHandleFunc: c.publishIdentifiers,
+				PostHandleFunc: c.publishRoomState,
 			},
 			ChatInfo: c.groupChatInfo(g.people),
 		})

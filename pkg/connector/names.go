@@ -1,0 +1,96 @@
+// matrix-fastmail-bridge - A Matrix-email puppeting bridge for Fastmail.
+// Copyright (C) 2026 Grayson Adams
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package connector
+
+import (
+	"context"
+	"encoding/json"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/event"
+)
+
+// generatedNameStateType marks a room whose name the bridge built from its
+// members ("Alice, Bob and Carol", see joinNames) rather than one chosen on
+// the network. Seam ranks a network-chosen name above a name the user gave
+// a room, and a built one below; the iMessage bridge sets the same event.
+var generatedNameStateType = event.Type{Type: "dev.macoun.group_name", Class: event.StateEventType}
+
+var generatedNameContent = json.RawMessage(`{"generated":true}`)
+
+// publishRoomState sends the room state a portal carries besides what
+// bridgev2 sends: its identifiers (publishIdentifiers) and, for a group, the
+// generated-name marker. It runs after a room's events are handled.
+func (c *EmailClient) publishRoomState(ctx context.Context, portal *bridgev2.Portal) {
+	c.publishIdentifiers(ctx, portal)
+	c.markGeneratedName(ctx, portal)
+}
+
+// markGeneratedName sends the generated-name marker to a group room once.
+// Person rooms are named after their contact, so they carry none.
+func (c *EmailClient) markGeneratedName(ctx context.Context, portal *bridgev2.Portal) {
+	if portal == nil || portal.MXID == "" {
+		return
+	}
+	pm, ok := portal.Metadata.(*PortalMetadata)
+	if !ok || pm.NameMarked || !(pm.Kind == portalKindGroup || isGroupPortal(portal.ID)) {
+		return
+	}
+	if err := c.out.state(ctx, portal.MXID, generatedNameStateType, generatedNameContent); err != nil {
+		c.UserLogin.Log.Warn().Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to mark the room's name as generated")
+		return
+	}
+	pm.NameMarked = true
+	c.savePortal(ctx, portal)
+}
+
+// markGeneratedNames gives every group room of this login the marker, for
+// rooms made before it existed. It runs at connect.
+func (c *EmailClient) markGeneratedNames(ctx context.Context) {
+	if c.Main.Bridge == nil || c.Main.Bridge.DB == nil {
+		return
+	}
+	rows, err := c.Main.Bridge.DB.Portal.GetAllWithMXID(ctx)
+	if err != nil {
+		c.UserLogin.Log.Err(err).Msg("Failed to list rooms to mark generated names")
+		return
+	}
+	for _, row := range rows {
+		if row.Receiver != c.UserLogin.ID {
+			continue
+		}
+		if pm, ok := row.Metadata.(*PortalMetadata); !ok || pm.NameMarked {
+			continue
+		}
+		c.markGeneratedName(ctx, c.loadedPortal(ctx, row))
+	}
+}
+
+// loadedPortal is the bridge's live copy of a portal row, so a change to its
+// metadata is not overwritten by a stale cached copy.
+func (c *EmailClient) loadedPortal(ctx context.Context, row *database.Portal) *bridgev2.Portal {
+	if c.existingPortalFunc != nil {
+		return c.existingPortalFunc(ctx, row)
+	}
+	portal, err := c.Main.Bridge.GetExistingPortalByKey(ctx, row.PortalKey)
+	if err != nil {
+		c.UserLogin.Log.Err(err).Str("portal_id", string(row.ID)).Msg("Failed to load portal")
+		return nil
+	}
+	return portal
+}

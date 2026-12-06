@@ -295,14 +295,17 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 	}
 	c.queue(&simplevent.Message[*jmap.Email]{
 		EventMeta: simplevent.EventMeta{
-			Type:         bridgev2.RemoteEventMessage,
-			PortalKey:    key,
-			Sender:       c.senderFor(from),
-			Timestamp:    e.ReceivedAt,
-			CreatePortal: r.kind == portalKindGroup,
-			// Rooms get their identifiers state event with their first
-			// message; it is only sent again when the content changes.
-			PostHandleFunc: c.publishIdentifiers,
+			Type:      bridgev2.RemoteEventMessage,
+			PortalKey: key,
+			Sender:    c.senderFor(from),
+			Timestamp: e.ReceivedAt,
+			// A routed person room is a started chat whose room may not exist
+			// yet: VIP rooms wait for their first mail (ensureVIPRooms).
+			CreatePortal: true,
+			// Rooms get their identifiers state event (and a group its
+			// generated-name marker) with their first message; each is only
+			// sent again when its content changes.
+			PostHandleFunc: c.publishRoomState,
 			LogContext: func(lc zerolog.Context) zerolog.Context {
 				return lc.Str("email_id", e.ID).Str("thread_id", e.ThreadID)
 			},

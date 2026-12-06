@@ -42,6 +42,10 @@ type Body struct {
 
 	QuoteStripped     bool
 	SignatureStripped bool
+
+	// CIDs are the Content-IDs of the pictures left in the cleaned body.
+	// A picture referenced only inside stripped quoted history is absent.
+	CIDs map[string]bool
 }
 
 var (
@@ -78,11 +82,15 @@ func fromHTML(src string, opt Options) Body {
 		return FromText(src, opt)
 	}
 	root := findBody(doc)
-	removeJunk(root)
+	// Pictures stay through quote stripping so the ones left can be listed,
+	// then go with the rest of the junk before rendering.
+	removeJunkExcept(root, atom.Img)
 	var b Body
 	if opt.StripQuotes {
 		b.QuoteStripped = stripHTMLQuotes(root)
 	}
+	b.CIDs = keptCIDs(root)
+	removeJunk(root)
 	if opt.StripSignatures {
 		b.SignatureStripped = stripHTMLSignatures(root)
 	}
@@ -173,18 +181,42 @@ var junkTags = map[atom.Atom]bool{
 // removeJunk drops comments, scripts, styles and images. Pictures are shown
 // as attachments; remote images (tracking pixels, logos) are not fetched.
 func removeJunk(n *nethtml.Node) {
+	removeJunkExcept(n, 0)
+}
+
+// removeJunkExcept is removeJunk sparing one kind of element.
+func removeJunkExcept(n *nethtml.Node, keep atom.Atom) {
 	for c := n.FirstChild; c != nil; {
 		next := c.NextSibling
 		switch {
 		case c.Type == nethtml.CommentNode || c.Type == nethtml.DoctypeNode:
 			remove(c)
-		case c.Type == nethtml.ElementNode && junkTags[c.DataAtom]:
+		case c.Type == nethtml.ElementNode && junkTags[c.DataAtom] && c.DataAtom != keep:
 			remove(c)
 		default:
-			removeJunk(c)
+			removeJunkExcept(c, keep)
 		}
 		c = next
 	}
+}
+
+// keptCIDs lists the cid: pictures still below n.
+func keptCIDs(n *nethtml.Node) map[string]bool {
+	out := map[string]bool{}
+	var walk func(*nethtml.Node)
+	walk = func(n *nethtml.Node) {
+		if n.Type == nethtml.ElementNode && n.DataAtom == atom.Img {
+			src := strings.TrimSpace(attr(n, "src"))
+			if len(src) > 4 && strings.EqualFold(src[:4], "cid:") {
+				out[strings.Trim(src[4:], "<>")] = true
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return out
 }
 
 // walkElements calls fn on every element below n, children before their

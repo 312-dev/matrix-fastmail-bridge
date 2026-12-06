@@ -7,6 +7,7 @@ package connector
 // addresses added through the bridge are written to the card.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -15,9 +16,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/ptr"
@@ -63,37 +66,22 @@ type directory struct {
 	cards     map[string]*jmap.Card
 	byAddress map[string]string
 	byPhone   map[string]string
+	// vipGroup is the group card whose members win a shared address.
+	vipGroup string
 }
 
-func newDirectory() *directory {
-	return &directory{cards: map[string]*jmap.Card{}, byAddress: map[string]string{}, byPhone: map[string]string{}}
+func newDirectory(vipGroup string) *directory {
+	return &directory{cards: map[string]*jmap.Card{}, byAddress: map[string]string{}, byPhone: map[string]string{}, vipGroup: vipGroup}
 }
 
 func (d *directory) replace(cards []jmap.Card) {
 	d.lock.Lock()
 	defer d.lock.Unlock()
 	d.cards = map[string]*jmap.Card{}
-	d.byAddress = map[string]string{}
-	d.byPhone = map[string]string{}
 	for i := range cards {
-		d.putLocked(&cards[i])
+		d.cards[cards[i].ID] = &cards[i]
 	}
-}
-
-func (d *directory) putLocked(card *jmap.Card) {
-	d.cards[card.ID] = card
-	for _, a := range card.EmailAddresses() {
-		if n := normalizeAddress(a); n != "" {
-			if _, taken := d.byAddress[n]; !taken {
-				d.byAddress[n] = card.ID
-			}
-		}
-	}
-	for _, p := range card.PhoneNumbers() {
-		if t := telURI(p); t != "" {
-			d.byPhone[t] = card.ID
-		}
-	}
+	d.indexLocked()
 }
 
 // update applies changed and destroyed cards.
@@ -106,14 +94,56 @@ func (d *directory) update(changed []jmap.Card, destroyed []string) {
 	for i := range changed {
 		d.cards[changed[i].ID] = &changed[i]
 	}
+	d.indexLocked()
+}
+
+// indexLocked maps each address and number to one card. Fastmail can hold
+// the same address on two cards (an "Autosaved" card beside the one the
+// user keeps), and the owner decides the person key, so the room, the
+// group key and the ghost's name: a VIP card wins, then the lowest card id.
+// The order never depends on map iteration.
+func (d *directory) indexLocked() {
+	vips := map[string]bool{}
+	for _, c := range d.cards {
+		if strings.EqualFold(c.Kind, "group") && d.vipGroup != "" && c.FullName() == d.vipGroup {
+			for uid, in := range c.Members {
+				if in {
+					vips[bareUID(uid)] = true
+				}
+			}
+		}
+	}
 	all := make([]*jmap.Card, 0, len(d.cards))
 	for _, c := range d.cards {
 		all = append(all, c)
 	}
+	slices.SortFunc(all, func(a, b *jmap.Card) int {
+		av, bv := a.UID != "" && vips[bareUID(a.UID)], b.UID != "" && vips[bareUID(b.UID)]
+		if av != bv {
+			if av {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	d.byAddress = map[string]string{}
 	d.byPhone = map[string]string{}
-	for _, c := range all {
-		d.putLocked(c)
+	for _, card := range all {
+		for _, a := range card.EmailAddresses() {
+			if n := normalizeAddress(a); n != "" {
+				if _, taken := d.byAddress[n]; !taken {
+					d.byAddress[n] = card.ID
+				}
+			}
+		}
+		for _, p := range card.PhoneNumbers() {
+			if t := telURI(p); t != "" {
+				if _, taken := d.byPhone[t]; !taken {
+					d.byPhone[t] = card.ID
+				}
+			}
+		}
 	}
 }
 
@@ -658,10 +688,49 @@ func (c *EmailClient) portalPersonName(ctx context.Context, portalID networkid.P
 	return ghost.Name
 }
 
-// ensureVIPRooms gives every VIP without a room one (sync_scope vips):
-// their addresses are recorded and the room is created and backfilled like
-// one started from a client. Someone who already has a room, VIP or not, is
-// left alone, and leaving VIPs removes nothing.
+// hasOwnMail reports whether any of p's newest backfill.initial_batch
+// emails (within backfill.max_age) routes to portalID, their person room.
+func (c *EmailClient) hasOwnMail(ctx context.Context, p *person, portalID networkid.PortalID) (bool, error) {
+	cfg := c.Main.Config
+	batch := cfg.Backfill.InitialBatch
+	if batch <= 0 {
+		batch = 50
+	}
+	var after *time.Time
+	if maxAge := cfg.MaxAge(); maxAge > 0 {
+		t := nowFunc().Add(-maxAge)
+		after = &t
+	}
+	res, err := c.API.QueryEmails(ctx, jmap.EmailQuery{
+		Filter: c.backfillFilter(p.Emails, nil, after),
+		Sort:   []jmap.Comparator{{Property: "receivedAt"}},
+		Limit:  batch,
+	})
+	if err != nil {
+		return false, err
+	}
+	emails, err := c.fetchEmails(ctx, res.IDs, routeProperties, false)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range emails {
+		r, err := c.routeEmail(ctx, e)
+		if err != nil {
+			return false, err
+		}
+		if r != nil && r.portalID == portalID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ensureVIPRooms starts every VIP not yet started (sync_scope vips): their
+// addresses are recorded, so their mail and group threads are bridged, and
+// their room is created and backfilled like one started from a client once
+// some of their mail would land in it (hasOwnMail; otherwise their first
+// such email creates it). Someone already started, VIP or not, is left
+// alone, and leaving VIPs removes nothing.
 func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 	if c.Main.Config.SyncScope != SyncScopeVIPs {
 		return nil
@@ -684,6 +753,16 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// The VIP is started from here on (their group threads are found and
+		// their mail is bridged), but a room with nothing in it is not made:
+		// when none of their recent mail lands in it, the first email that
+		// does creates it (queueEmail).
+		if has, err := c.hasOwnMail(ctx, p, portalID); err != nil {
+			return err
+		} else if !has {
+			zerolog.Ctx(ctx).Debug().Str("portal_id", string(portalID)).Msg("VIP has no mail of their own yet, room waits for it")
+			continue
+		}
 		zerolog.Ctx(ctx).Info().Str("portal_id", string(portalID)).Msg("Creating room for VIP")
 		c.syncGhosts(ctx, []*person{p})
 		c.queue(&simplevent.ChatResync{
@@ -691,7 +770,7 @@ func (c *EmailClient) ensureVIPRooms(ctx context.Context) error {
 				Type:           bridgev2.RemoteEventChatResync,
 				PortalKey:      c.portalKey(portalID),
 				CreatePortal:   true,
-				PostHandleFunc: c.publishIdentifiers,
+				PostHandleFunc: c.publishRoomState,
 			},
 			ChatInfo: c.personChatInfo(p, meta.CardID),
 		})

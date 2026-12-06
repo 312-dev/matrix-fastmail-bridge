@@ -179,10 +179,18 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 	})
 
 	cids := mailbody.ReferencedCIDs(htmlSrc)
+	quoted := map[string]bool{}
+	if body.CIDs != nil {
+		for cid := range cids {
+			if !body.CIDs[cid] {
+				quoted[cid] = true
+			}
+		}
+	}
 	minInline := int64(c.Main.Config.MinInlineImageKB) * 1024
 	maxSize := c.Main.maxAttachmentSize()
 	for i, att := range e.Attachments {
-		if !keepAttachment(att, cids, minInline) {
+		if quoted[strings.Trim(att.Cid, "<>")] || !keepAttachment(att, cids, minInline) {
 			continue
 		}
 		part, err := c.convertAttachment(ctx, up, roomID, e, att, i, maxSize)
@@ -236,7 +244,9 @@ func originalFileName(subject string) string {
 // keepAttachment drops what is not a real attachment (ruling 10): images
 // shown inline in the body (by cid: or inline disposition) below
 // min_inline_image_kb, which are logos, signature icons, spacers and
-// tracking pixels. They remain in the attached original.
+// tracking pixels. They remain in the attached original. convertEmail also
+// drops parts shown only inside stripped quoted history: a Fastmail reply
+// re-embeds the quoted message's pictures, which were bridged with it.
 func keepAttachment(att jmap.BodyPart, cids map[string]bool, minInline int64) bool {
 	if !strings.HasPrefix(strings.ToLower(att.Type), "image/") {
 		return true

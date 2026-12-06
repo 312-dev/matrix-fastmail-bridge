@@ -123,6 +123,33 @@ func TestConvertAttachments(t *testing.T) {
 	}
 }
 
+func TestConvertDropsQuotedInlineImages(t *testing.T) {
+	// How Fastmail sends a reply: the quoted message's pictures ride along as
+	// cid parts referenced only inside the quote. They are history, not new.
+	c, fm := newTestClient(t)
+	fm.blobs["Bmine"] = make([]byte, 50*1024)
+	fm.blobs["Bquoted"] = make([]byte, 400*1024)
+	e := htmlEmail("M1", `<p>Here is ours <img src="cid:mine1"></p>`+
+		`<div>On Thu, Bob wrote:</div><blockquote type="cite"><p>Look <img src="cid:quoted1"></p></blockquote>`)
+	e.Attachments = []jmap.BodyPart{
+		{BlobID: "Bmine", Type: "image/png", Name: "mine.png", Size: 50 * 1024, Disposition: "inline", Cid: "<mine1>"},
+		{BlobID: "Bquoted", Type: "image/png", Name: "quoted.png", Size: 400 * 1024, Disposition: "inline", Cid: "<quoted1>"},
+	}
+	cm, err := c.convertEmail(context.Background(), &fakeUploader{}, "!r:example.org", e, convertOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, p := range cm.Parts {
+		if strings.HasPrefix(string(p.ID), "file:") {
+			files = append(files, p.Content.Body)
+		}
+	}
+	if strings.Join(files, " ") != "mine.png" {
+		t.Errorf("attachments %v, want only mine.png", files)
+	}
+}
+
 func TestConvertAttachmentTooLarge(t *testing.T) {
 	c, fm := newTestClient(t)
 	c.Main.maxFileSize = 1024

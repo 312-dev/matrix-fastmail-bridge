@@ -15,19 +15,22 @@ public endpoint is needed.
 ## What it does
 
 - **Who gets a room.** With `sync_scope: vips` (the default) everyone in your
-  Fastmail VIPs gets a room automatically, at login and whenever someone is
-  added to VIPs. Anyone else gets one when you start a chat with them from a
+  Fastmail VIPs is bridged automatically, at login and whenever someone is
+  added to VIPs; their own room appears once there is mail with them alone
+  in it. Anyone else gets one when you start a chat with them from a
   client (New Chat, `create_dm`, or `start-chat <address>`). Mail with nobody
   who has a room stays in Fastmail, untouched. `sync_scope: all` turns the
   automatic VIP rooms off. Group threads with anyone who has a room get
-  their own group room, both as new mail arrives and from recent history
+  their own group room (its built name marked as generated for clients),
+  both as new mail arrives and from recent history
   (`max_new_group_rooms` new ones each time the set of people with rooms
   changes, 25 by default).
 - **Incoming mail.** Quoted history, signatures and legal footers are
   removed; the full original is attached as an `.html` file. The first
   message of each email thread starts with its subject in bold. Real
   attachments become their own messages; small inline images (logos,
-  signature icons, tracking pixels) are left out. Out-of-office replies
+  signature icons, tracking pixels) and pictures that are only in the quoted
+  history are left out. Out-of-office replies
   arrive as notices; bounces mark your own message as failed with ⚠️;
   mailing-list mail stays in Fastmail.
 - **History.** The newest 50 emails when a room is created, the rest in the

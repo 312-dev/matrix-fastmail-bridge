@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -22,7 +23,7 @@ func (c *EmailClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) 
 	if err != nil {
 		return nil, err
 	}
-	return c.personChatInfo(p, meta.CardID), nil
+	return c.personChatInfo(p, cmp.Or(meta.CardID, p.CardID)), nil
 }
 
 // portalPerson is the person a person room is with: its card, else its

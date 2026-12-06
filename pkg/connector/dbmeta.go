@@ -54,6 +54,10 @@ type PortalMetadata struct {
 	// Group portals: the people (person keys) in the room.
 	People []string `json:"people,omitempty"`
 
+	// NameMarked is set once a group room carries the generated-name
+	// marker (see publishRoomState).
+	NameMarked bool `json:"name_marked,omitempty"`
+
 	// Ruling 6. Addressed is the user's address they last wrote to, Chosen
 	// an address picked for the chat. TheirLast is their address they last
 	// wrote from.

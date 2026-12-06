@@ -77,8 +77,8 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    in Fastmail only. No Fastmail contact-group automation (does not scale to other networks).
    New Chat row with many addresses: first address plus "+N more"; search matches any of them.
    **Amendment (Grayson, 2026-12-05): VIPs sync automatically.** With `sync_scope: vips`
-   (the default) every person in the Fastmail VIPs group gets their room created and
-   backfilled (ruling 3) without New Chat, at login and whenever ContactCard/changes shows
+   (the default) every person in the Fastmail VIPs group is started, and their room created
+   and backfilled (ruling 3) without New Chat (see "no empty rooms" below), at login and whenever ContactCard/changes shows
    the group or a member changed. A Fastmail VIP is not a card property: it is membership in
    a ContactCard with `kind: "group"` named `vip_group_name` (default "VIPs"), whose
    `members` are keyed by the member card's `uid`. Mail whose people include no VIP and no
@@ -86,6 +86,16 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    started by hand still work and stay bridged; leaving VIPs stops nothing and deletes no
    room. `sync_scope: all` keeps the original behaviour (only people started by hand).
    Group threads (ruling 9) qualify when they include a bridged person.
+   **Found live (same day): no empty rooms.** A VIP is started at login (their addresses
+   recorded, so their mail and group threads are bridged), but their own room is created
+   only when one of their newest `backfill.initial_batch` emails routes to it; otherwise the
+   first such email creates it. Fastmail can hold one address on two cards (an "Autosaved"
+   card beside the curated one); the card that owns an address decides the person, so the
+   room, the group key and the ghost's name. A card in the VIPs group wins, then the lowest
+   card id, and the choice never depends on map order. Before this, the owner changed from
+   one contact sync to the next, which created group rooms that their own backfill then
+   routed elsewhere (empty), and flipped ghost names between the two cards ("Pea" and
+   "Payton Adams").
    **Name (same day):** the bridge is "fastmail": repo and binary
    `matrix-fastmail-bridge`, network id, appservice id and provisioning name `fastmail`,
    ghosts `@fastmail_mailto=3a<address>`, bot `@fastmailbot`, display name "Fastmail".
@@ -123,9 +133,16 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
 7. **Email body (2026-12-05): cleaned, original attached.** Strip quoted history, signature
    and legal footer; keep formatting as Matrix `formatted_body` HTML (links, bold, lists);
    attach the full original as an `.html` file (Seam may render it in a reader). Trimming is
-   heuristic, which is why the original is always attached.
+   heuristic, which is why the original is always attached. Pictures shown only inside the
+   stripped quote are not bridged as attachments: a Fastmail reply re-embeds the quoted
+   message's pictures, which arrived with that message (found live, same day). They stay in
+   the original.
 9. **Group emails (2026-12-05): their own group chat.** One group room per set of people
    (you + everyone on To/CC), named after them; subjects mark separate threads inside it.
+   The name is built by the bridge, so the room carries the state event
+   `dev.macoun.group_name` (state key `""`, content `{"generated": true}`), the marker the
+   iMessage bridge sets for names it builds; Seam ranks a user-given name above it. Rooms
+   made before the marker get it at the next start.
    Typing is reply-all with To and CC preserved; a label above the composer shows who it goes
    to. Someone newly CC'd joins with a notice. Replying to one person happens from their own
    chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only
@@ -208,6 +225,28 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    auto-replied`): an `m.notice`, no notification. Bounces: attached to the user's own
    message as a failure (⚠️ + standard error notice). Mailing-list posts (`List-Id`): left
    out of person chats, stay in Fastmail; toggle `bridge_list_mail`, default off.
+
+## Client contract (for Seam)
+
+What a client can rely on, beyond the identifiers contract (`docs/identifiers.md`).
+
+**New Chat with any address (Grayson, 2026-12-05).** Any valid email address starts a
+Fastmail chat, VIP or not, card or not, through the standard bridgev2 provisioning API
+under the `fastmail` login (the same calls Seam's New Chat makes for other networks):
+
+- `GET /_matrix/provision/v3/resolve_identifier/{identifier}` checks it and returns the
+  ghost (`fastmail_mailto=3a<address>`), the name and the `mailto:`/`tel:` identifiers,
+  plus the room if a chat already exists.
+- `POST /_matrix/provision/v3/create_dm/{identifier}` creates the room (or returns the
+  existing one) and backfills it.
+
+`{identifier}` may be a bare address, a `mailto:` URI or `Name <address>` (the name is used
+when no contact card names the person); a phone number or `tel:` URI works only when a
+contact card holds it. An address on a contact card opens that card's room, which holds
+every address on the card (ruling 1). Errors: a malformed identifier is `M_INVALID_PARAM`;
+one of the user's own addresses is `M_INVALID_PARAM` ("that is one of your own
+addresses"); an unknown phone number gives bridgev2's not-found response (`M_NOT_FOUND`). A chat started
+this way is created even with no mail yet, since the user is about to write.
 
 ## Open, in order
 

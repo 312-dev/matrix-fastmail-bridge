@@ -31,8 +31,9 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   message, contact card sync).
 
 - Renamed to matrix-fastmail-bridge (network id `fastmail`) and VIP sync
-  (`sync_scope: vips`, the default): VIPs get rooms at login and on card
-  changes (`people.go` ensureVIPRooms).
+  (`sync_scope: vips`, the default): VIPs are started at login and on card
+  changes, their rooms created once they have mail of their own
+  (`people.go` ensureVIPRooms).
 - Step 4, backfill: `backfill.go` (newest `initial_batch` on creation, older
   pages through the backfill queue with a JMAP anchor cursor, `max_age`,
   Trash and Spam skipped, only mail that routes to the room).
@@ -65,6 +66,14 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   `email_room` table gives every email one room (`claimEmail`, also checking
   bridgev2's message table for mail bridged before it existed); ghost
   profiles left out of member lists and set by `syncGhosts` under one lock.
+
+- Live fixes (third round): shared addresses (an Autosaved card beside the
+  curated one) owned deterministically, VIP card first (`people.go`
+  indexLocked), which caused empty group rooms and ghost names flipping
+  between two cards; VIP rooms wait for mail of their own; pictures only in
+  the stripped quote are not bridged (`mailbody` `Body.CIDs`); group rooms
+  carry `dev.macoun.group_name` `{"generated": true}` (`names.go`), sent to
+  existing rooms at connect.
 
 ## Next
 

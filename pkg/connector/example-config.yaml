@@ -1,9 +1,10 @@
 # JMAP session resource. Only Fastmail is supported and tested.
 session_url: https://api.fastmail.com/jmap/session
 
-# Who gets a chat. "vips": everyone in your Fastmail VIPs gets a room
-# automatically, created and backfilled at login and whenever someone joins
-# the group; anyone else gets one only when started from a client (New
+# Who gets a chat. "vips": everyone in your Fastmail VIPs is bridged
+# automatically, at login and whenever someone joins the group; their room
+# is created and backfilled once there is mail with them alone (group
+# threads get group rooms either way). Anyone else gets one only when started from a client (New
 # Chat, create_dm or the start-chat command). "all": only people started
 # from a client. Mail with nobody who has a room stays in Fastmail,
 # untouched. Taking someone out of VIPs keeps their room.

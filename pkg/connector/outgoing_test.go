@@ -25,6 +25,7 @@ type fakeOutbox struct {
 	statuses  map[id.EventID]string     // event -> "ok" or the error
 	files     map[id.ContentURIString][]byte
 	states    []string
+	stateLog  []string // "room type content"
 	pins      []string
 	n         int
 }
@@ -66,6 +67,7 @@ func (f *fakeOutbox) state(ctx context.Context, roomID id.RoomID, evtType event.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.states = append(f.states, string(content))
+	f.stateLog = append(f.stateLog, string(roomID)+" "+evtType.Type+" "+string(content))
 	return nil
 }
 
@@ -109,6 +111,9 @@ func outgoingFixture(t *testing.T) (*EmailClient, *fakeMail, *fakeOutbox, *bridg
 	c.out = out
 	// The test bridge has a database but no ghost machinery.
 	c.syncGhostFunc = func(context.Context, *person) {}
+	c.existingPortalFunc = func(_ context.Context, row *database.Portal) *bridgev2.Portal {
+		return &bridgev2.Portal{Portal: row}
+	}
 	portalID := startChat(t, c, "bob@example.net")
 	portal := testPortal(portalID, &PortalMetadata{Kind: portalKindPerson})
 	if err = db.Portal.Insert(ctx, portal.Portal); err != nil {

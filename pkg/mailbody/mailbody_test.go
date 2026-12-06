@@ -121,3 +121,20 @@ func TestReferencedCIDs(t *testing.T) {
 		t.Errorf("cids %v", cids)
 	}
 }
+
+func TestKeptCIDsExcludeQuotedImages(t *testing.T) {
+	// A Fastmail reply re-embeds the quoted message's pictures as cid parts.
+	src := `<div>Love it <img src="cid:mine@x"></div>` +
+		`<div>On Thu, Alice wrote:</div><blockquote type="cite"><p>Look <img src="cid:quoted@x"></p></blockquote>`
+	b := FromHTML(src, both)
+	if !b.CIDs["mine@x"] || b.CIDs["quoted@x"] {
+		t.Errorf("kept cids %v, want only mine@x", b.CIDs)
+	}
+	if strings.Contains(b.HTML, "<img") {
+		t.Errorf("images are attachments, not inline html: %s", b.HTML)
+	}
+	b = FromHTML(src, Options{})
+	if !b.CIDs["mine@x"] || !b.CIDs["quoted@x"] {
+		t.Errorf("with quotes kept, cids %v", b.CIDs)
+	}
+}

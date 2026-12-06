@@ -12,3 +12,13 @@
   a second room after routing changes.
 * Ghost profiles are set one at a time by the bridge, so rooms created
   together no longer send concurrent display name updates.
+* An address on two contact cards belongs to the VIP card, else the lowest
+  card id, every time; it used to change between contact syncs, creating
+  empty group rooms and switching a person's name between the two cards.
+* A VIP's own room is created once there is mail with them alone, not
+  empty at login.
+* Pictures that appear only in the quoted part of a reply are no longer
+  bridged again as attachments.
+* Group rooms carry `dev.macoun.group_name` (`{"generated": true}`) so
+  clients know the bridge built their name; existing rooms get it at the
+  next start.
