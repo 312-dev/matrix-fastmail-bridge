@@ -186,6 +186,9 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    moves Fastmail folders.
 13. **Names and pictures (2026-12-05): local only.** Name: contact card, else the From
    display name, else the address; kept in sync. Picture: contact card photo, else initials.
+   A card-backed ghost is checked at connect and after each contact change and updated
+   when its name or picture differs (`resyncGhosts`), so a renamed card or an address that
+   moved to another card needs no new mail; only existing ghosts are touched.
    No outside lookups by default (`remote_avatar_lookup` off).
 14. **Search (2026-12-05): Matrix search only.** Portal rooms unencrypted like the other
    bridges (only the Xbox bridge sets `encryption.allow: true`, for its login DM), so Synapse

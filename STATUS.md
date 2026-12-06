@@ -77,6 +77,13 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   `clean-empty-rooms` (`cleanup.go`) removes rooms with no non-state event
   (its homeserver check and deletion are tested against fakes only).
 
+- Ghost resync (`ghosts.go` `resyncGhosts`): at connect and after each
+  contact change, every existing card-backed ghost whose name or avatar id
+  differs from its card is synced through `syncGhosts`. Found live: the
+  ghost of an address shared by two cards kept the old card's name ("Pea")
+  after the owner fix, because profiles were only pushed on room creation
+  and new mail. Tested against fakes; not yet run on the box.
+
 - Send-from picker (`sendhandle.go`): the iMessage send-handle contract
   v1 for fastmail, documented in `docs/design.md` "Client contract".
   Tested against fakes; the provisioning route is not exercised end to end.

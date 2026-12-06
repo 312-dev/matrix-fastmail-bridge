@@ -24,11 +24,20 @@ package connector
 // and Synapse failed the concurrent PUTs. The bridge therefore leaves
 // profiles out of member lists and sets them itself, one ghost at a time,
 // before queueing the rooms.
+//
+// A profile is set when the person's room is made or they join a group
+// room, and when a cardless sender's mail arrives. resyncGhosts sweeps the
+// existing ghosts after the contact directory is loaded on connect and
+// after each contact change, so a card renamed in Fastmail, or an address that moved to another card, reaches
+// Matrix without waiting for new mail. Synapse carries a global display
+// name change into the member event of every room the ghost is in.
 
 import (
 	"context"
 
 	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
@@ -59,6 +68,48 @@ func (c *EmailClient) syncGhosts(ctx context.Context, people []*person) {
 		}
 		c.Main.ghostLock.Unlock()
 	}
+}
+
+// resyncGhosts syncs the ghost of each person on a contact card whose
+// name or avatar, as the directory resolves it now, differs from the
+// ghost's. Only ghosts that already exist are considered, so no ghost is
+// created for a contact the bridge has never put in a room.
+func (c *EmailClient) resyncGhosts(ctx context.Context) {
+	if c.Main.Bridge == nil || c.Main.Bridge.DB == nil {
+		return
+	}
+	var stale []*person
+	for _, p := range c.dir.search("") {
+		addr := p.primary()
+		// A card whose primary address another card owns has no ghost of
+		// its own: that address's ghost belongs to the owner.
+		if c.dir.personFor(addr, "").CardID != p.CardID {
+			continue
+		}
+		ghost, err := c.Main.Bridge.DB.Ghost.GetByID(ctx, makeUserID(addr))
+		if err != nil {
+			zerolog.Ctx(ctx).Warn().Err(err).Str("address", addr).Msg("Failed to read ghost")
+			continue
+		}
+		if ghost != nil && ghostDiffers(ghost, c.userInfoFor(p)) {
+			stale = append(stale, p)
+		}
+	}
+	if len(stale) > 0 {
+		zerolog.Ctx(ctx).Info().Int("ghosts", len(stale)).Msg("Updating ghost profiles that differ from contact cards")
+	}
+	c.syncGhosts(ctx, stale)
+}
+
+// ghostDiffers reports whether info would change the ghost's name (the
+// comparison bridgev2 makes) or its avatar id. An avatar that failed to
+// download keeps its id, so a missing Gravatar is not fetched again on
+// every pass.
+func ghostDiffers(ghost *database.Ghost, info *bridgev2.UserInfo) bool {
+	if info.Name != nil && (ghost.Name != *info.Name || !ghost.NameSet) {
+		return true
+	}
+	return info.Avatar != nil && ghost.AvatarID != info.Avatar.ID
 }
 
 func (c *EmailClient) peopleFromKeys(keys []string) []*person {

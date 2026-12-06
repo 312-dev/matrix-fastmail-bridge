@@ -445,7 +445,8 @@ func (c *EmailClient) markBouncedInRoom(ctx context.Context, emailID, reason str
 }
 
 // syncCards applies contact card edits made anywhere (ruling 1a) to the
-// rooms that follow those cards.
+// rooms that follow those cards and to the ghosts whose names or pictures
+// they change.
 func (c *EmailClient) syncCards(ctx context.Context) error {
 	meta := c.meta()
 	if meta.CardState == "" {
@@ -483,6 +484,10 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 	if c.Main.Bridge == nil || (len(changedIDs) == 0 && len(destroyed) == 0) {
 		return nil
 	}
+	// A change can move an address to another card (a VIP group edit, a
+	// card destroyed) as well as rename one, so every ghost is checked, not
+	// only those of the rooms that follow a touched card.
+	c.resyncGhosts(ctx)
 	touched := map[string]bool{}
 	for _, id := range append(changedIDs, destroyed...) {
 		touched[id] = true
