@@ -6,6 +6,9 @@
   cut short by a restart gets it at the next connect.
 * With `remote_avatar_lookup` on, an address without a Gravatar is looked
   up once, not again for every email in a backfill.
+* Mail from your own addresses no longer creates a Matrix ghost per
+  address (one for every reply alias at a catch-all domain), which slowed
+  a note-to-self backfill by about 0.2 s an email.
 
 * A waiting email shows ⏳, 📤 and ❌ from the bridge bot on its newest
   message, in every client: react 📤 to send it now or ❌ to cancel it.

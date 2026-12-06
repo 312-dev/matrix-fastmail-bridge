@@ -128,11 +128,16 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
 - Missing avatars (`people.go` `ghostInfo`): a ghost whose avatar failed
   to fetch is not refetched by bridgev2 before each message it sends.
   Reproduced in the fakes with `remote_avatar_lookup` on and Gravatar
-  answering 404 (5 notes: 7 ghost updates and 8 Gravatar requests, now 1
-  and 1); with the lookup off nothing is refetched. That the live note-to-
-  self backfill's ~17 "Updating ghost info in IfNecessary call" lines are
-  this needs those lines to show `has_avatar: false, avatar_set: false`
-  next to "Failed to reupload avatar".
+  answering 404; the live config has the lookup off, so it was not the
+  live slowdown.
+- Mail from the user's own addresses (`client.go` `senderFor`) is sent
+  under the login's one remote id. Found live 2026-12-06: the note-to-self
+  backfill created, registered and named a ghost for each of 16 reply
+  aliases at the catch-all domain (`grayson+<sender>=<domain>@...`), one
+  "Updating ghost info in IfNecessary call" (`has_name: false`) and ~0.2 s
+  each, because every from-me message carried its own address as sender
+  and bridgev2 loads that ghost (portal.go:2705-2711). The 16 ghosts made
+  that day stay registered on the homeserver.
 
 ## Next
 

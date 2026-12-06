@@ -286,9 +286,14 @@ func (c *EmailClient) isMine(address string) bool {
 	return identityFor(c.getIdentities(), address) != nil
 }
 
+// senderFor is who sent mail from address. Mail from any of the user's own
+// addresses is the user's, under the login's one remote id (GetUserID), as
+// for the user's sends and receipts: a remote id per address would make
+// bridgev2 create, register and name a ghost for every reply alias at a
+// wildcard identity's domain (16 in one live backfill, 2026-12-06).
 func (c *EmailClient) senderFor(address string) bridgev2.EventSender {
 	if c.isMine(address) {
-		return bridgev2.EventSender{IsFromMe: true, SenderLogin: c.UserLogin.ID, Sender: makeUserID(address)}
+		return bridgev2.EventSender{IsFromMe: true, SenderLogin: c.UserLogin.ID, Sender: c.GetUserID()}
 	}
 	return bridgev2.EventSender{Sender: c.ghostIDFor(address)}
 }

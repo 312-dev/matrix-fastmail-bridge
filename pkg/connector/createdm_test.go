@@ -249,3 +249,35 @@ func TestMailDuringCreationFollowsHistory(t *testing.T) {
 		}
 	}
 }
+
+// Mail from many of the user's own addresses (reply aliases at a wildcard
+// identity's domain, such as grayson+shop=example.com@...) is the user's,
+// sent through the user's one sender, not a new ghost per address. Found
+// live 2026-12-06: the note-to-self backfill registered, named and seated
+// a ghost for each of 16 aliases, about 0.2 s apiece.
+func TestOwnAliasesNeedNoGhosts(t *testing.T) {
+	ctx := context.Background()
+	tb := newTestBridge(t, nil, nil)
+	tb.mail.identities = append(tb.mail.identities, jmap.Identity{ID: "I3", Name: "Catch-all", Email: "*@wild.example"})
+	if err := tb.c.refreshAccount(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var aliases []string
+	for i := 0; i < 4; i++ {
+		alias := fmt.Sprintf("box+shop%d=example.com@wild.example", i)
+		aliases = append(aliases, alias)
+		e := mkEmail(fmt.Sprintf("A%d", i), fmt.Sprintf("TA%d", i), alias, []string{"box@wild.example"}, nil)
+		e.ReceivedAt = t0.Add(time.Duration(i) * time.Hour)
+		tb.mail.addEmail(e)
+	}
+	resp := <-createDM(tb, "box@wild.example")
+	waitFor(t, "history to fill the room", func() bool { return len(tb.hs.messages(resp.DMRoomID)) == 4 })
+	for _, alias := range aliases {
+		if g, err := tb.br.DB.Ghost.GetByID(ctx, makeUserID(alias)); err != nil || g != nil {
+			t.Errorf("ghost made for the user's own alias %s (%v)", alias, err)
+		}
+	}
+	if n := tb.logs.count("Updating ghost info in IfNecessary call"); n > 1 {
+		t.Errorf("ghost info updated %d times for 4 messages from the user", n)
+	}
+}

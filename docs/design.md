@@ -276,8 +276,11 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    returns it) and never ahead of time for every identity. The other party is the ghost of
    that address, named after the identity that sends as it (else the address), never after a
    contact card that lists it. Your messages there are yours (double puppeting), as in every
-   room; the ghost only stands in for the address. For the default identity the ghost's id is
-   the login's own remote id, so the room's member list seats the user without one (bridgev2
+   room; the ghost only stands in for the address. Mail from any of your addresses, a
+   reply alias at a wildcard identity's domain included, is sent as you under the login's
+   one remote id, never through a ghost of that address (found live 2026-12-06: 16 alias
+   ghosts in one backfill). For the default identity the ghost's id is the login's own
+   remote id, so the room's member list seats the user without one (bridgev2
    accepts a member that is only "from me") and the ghost keeps its entry. Routing: mail from
    one of your identities whose To and CC are all your own addresses goes to the note-to-self
    room of the first of those recipients that has one, live and in history; without one it
