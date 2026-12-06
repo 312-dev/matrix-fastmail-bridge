@@ -25,6 +25,13 @@ package connector
 // have gone to, newest activity first, at most max_new_group_rooms per pass.
 // A pass runs when the set of person rooms changes (see ensureRooms).
 // bridgev2 then backfills each new room like any other.
+//
+// Every room a pass creates must get mail from that backfill. A thread is
+// one room, as it is live: the room its newest email routes to, recorded
+// before the rooms are backfilled, so a thread whose people changed (someone
+// newly CC'd) does not also create a room for its earlier people that
+// another room's backfill would empty. Mail already in a room is skipped,
+// as backfill skips it.
 
 import (
 	"cmp"
@@ -47,8 +54,9 @@ var routeProperties = []string{
 }
 
 type foundGroup struct {
-	people []string
-	latest int64
+	people  []string
+	latest  int64
+	threads []string
 }
 
 func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
@@ -70,7 +78,8 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 		t := nowFunc().Add(-maxAge)
 		after = &t
 	}
-	found := map[string]*foundGroup{}
+	var emails []*jmap.Email
+	seen := map[string]bool{}
 	for _, portalID := range portals {
 		if c.selfAddress(portalID) != "" {
 			// Group threads hold someone else, whose own room finds them.
@@ -92,25 +101,52 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		emails, err := c.fetchEmails(ctx, res.IDs, routeProperties, false)
+		page, err := c.fetchEmails(ctx, res.IDs, routeProperties, false)
 		if err != nil {
 			return err
 		}
-		for _, e := range emails {
-			r, err := c.routeEmail(ctx, e)
-			if err != nil {
-				return err
+		for _, e := range page {
+			if !seen[e.ID] {
+				seen[e.ID] = true
+				emails = append(emails, e)
 			}
-			if r == nil || r.kind != portalKindGroup || !r.newPortal {
-				continue
-			}
-			key := groupKey(r.people)
-			g := found[key]
-			if g == nil {
-				g = &foundGroup{people: r.people}
-				found[key] = g
-			}
-			g.latest = max(g.latest, e.ReceivedAt.UnixMilli())
+		}
+	}
+	// Newest first, the order backfill reads them in.
+	slices.SortFunc(emails, func(a, b *jmap.Email) int {
+		if d := b.ReceivedAt.Compare(a.ReceivedAt); d != 0 {
+			return d
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	found := map[string]*foundGroup{}
+	threadTaken := map[string]bool{}
+	for _, e := range emails {
+		if e.ThreadID != "" && threadTaken[e.ThreadID] {
+			continue
+		}
+		if in, err := c.inRoom(ctx, e.ID); err != nil {
+			return err
+		} else if in {
+			continue
+		}
+		r, err := c.routeEmail(ctx, e)
+		if err != nil {
+			return err
+		}
+		if r == nil || r.kind != portalKindGroup || !r.newPortal {
+			continue
+		}
+		key := groupKey(r.people)
+		g := found[key]
+		if g == nil {
+			g = &foundGroup{people: r.people}
+			found[key] = g
+		}
+		g.latest = max(g.latest, e.ReceivedAt.UnixMilli())
+		if e.ThreadID != "" {
+			threadTaken[e.ThreadID] = true
+			g.threads = append(g.threads, e.ThreadID)
 		}
 	}
 	groups := make([]*foundGroup, 0, len(found))
@@ -136,6 +172,11 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 		portalID := groupPortalID(g.people)
 		if err = c.store.putGroup(ctx, portalID, g.people); err != nil {
 			return err
+		}
+		for _, thread := range g.threads {
+			if err = c.store.putThread(ctx, thread, portalID); err != nil {
+				return err
+			}
 		}
 		zerolog.Ctx(ctx).Info().Str("portal_id", string(portalID)).Int("people", len(g.people)).Msg("Creating room for a past group thread")
 		c.queue(&simplevent.ChatResync{

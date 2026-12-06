@@ -78,6 +78,8 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   with no text but attachments sends no empty text event;
   `clean-empty-rooms` (`cleanup.go`) removes rooms with no non-state event
   (its homeserver check and deletion are tested against fakes only).
+  Discovery gives a thread one room (its newest email's, recorded with
+  `putThread` before backfill) and skips mail already in a room (`inRoom`).
 
 - Ghost resync (`ghosts.go` `resyncGhosts`): at connect and after each
   contact change, every existing card-backed ghost whose name or avatar id

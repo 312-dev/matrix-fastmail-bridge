@@ -144,3 +144,104 @@ func TestVIPWithOnlyOwnAddressesGetsNoRoom(t *testing.T) {
 		}
 	}
 }
+
+// backfillEach runs the first forward backfill of each discovered group
+// room in the order discovery queued them, as bridgev2 does, and reports
+// the rooms that got nothing.
+func backfillEach(t *testing.T, c *EmailClient, rs []*simplevent.ChatResync) []string {
+	t.Helper()
+	ctx := context.Background()
+	var empty []string
+	for _, r := range rs {
+		people, _ := c.store.groupPeople(ctx, r.PortalKey.ID)
+		portal := testPortal(r.PortalKey.ID, &PortalMetadata{Kind: portalKindGroup, People: people})
+		resp, err := c.FetchMessages(ctx, bridgev2.FetchMessagesParams{Portal: portal, Forward: true, Count: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Messages) == 0 {
+			empty = append(empty, fmt.Sprint(people))
+		}
+	}
+	return empty
+}
+
+// A thread whose people change (someone newly CC'd) is one group room, as
+// it is live: discovery must not also create a room for the earlier set of
+// people, whose backfill would find the thread already in the other room.
+func TestDiscoverThreadWithNewlyCCdPersonIsOneRoom(t *testing.T) {
+	ctx := context.Background()
+	c, fm, _, _ := outgoingFixture(t)
+	l := capture(c)
+	c.uploader = &fakeUploader{}
+	c.Main.Config.AttachOriginal = false
+	first := mkEmail("C1", "TC", "bob@example.net", []string{"me@example.org", "carol@example.net", "dave@example.net"}, nil)
+	first.ReceivedAt = t0.Add(-3 * time.Hour)
+	widened := mkEmail("C2", "TC", "carol@example.net", []string{"me@example.org", "bob@example.net", "dave@example.net"}, []string{"erin@example.net"})
+	widened.ReceivedAt = t0.Add(-2 * time.Hour)
+	fm.addEmail(first)
+	fm.addEmail(widened)
+
+	if err := c.discoverGroupRooms(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := groupResyncs(l)
+	if empty := backfillEach(t, c, rs); len(empty) > 0 {
+		t.Errorf("%d group rooms created, empty after backfill: %v", len(rs), empty)
+	}
+	if len(rs) != 1 {
+		t.Errorf("group rooms %d, want 1", len(rs))
+	}
+}
+
+// Mail already bridged into another room is not bridged again, so it does
+// not call for a new group room either.
+func TestDiscoverSkipsMailInAnotherRoom(t *testing.T) {
+	ctx := context.Background()
+	c, fm, _, _ := outgoingFixture(t)
+	l := capture(c)
+	c.uploader = &fakeUploader{}
+	c.Main.Config.AttachOriginal = false
+	e := mkEmail("D1", "TD", "bob@example.net", []string{"me@example.org", "carol@example.net", "dave@example.net"}, nil)
+	fm.addEmail(e)
+	if _, err := c.store.claimEmail(ctx, "D1", "group:elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.discoverGroupRooms(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := groupResyncs(l)
+	if empty := backfillEach(t, c, rs); len(empty) > 0 {
+		t.Errorf("%d group rooms created, empty after backfill: %v", len(rs), empty)
+	}
+}
+
+// The same, when the earlier people also have a newer thread of their own:
+// their room is backfilled first and must not take the widened thread from
+// the room created for it.
+func TestDiscoverWidenedThreadKeepsItsRoom(t *testing.T) {
+	ctx := context.Background()
+	c, fm, _, _ := outgoingFixture(t)
+	l := capture(c)
+	c.uploader = &fakeUploader{}
+	c.Main.Config.AttachOriginal = false
+	first := mkEmail("C1", "TC", "bob@example.net", []string{"me@example.org", "carol@example.net", "dave@example.net"}, nil)
+	first.ReceivedAt = t0.Add(-3 * time.Hour)
+	widened := mkEmail("C2", "TC", "carol@example.net", []string{"me@example.org", "bob@example.net", "dave@example.net"}, []string{"erin@example.net"})
+	widened.ReceivedAt = t0.Add(-2 * time.Hour)
+	other := mkEmail("C3", "TO", "dave@example.net", []string{"me@example.org", "bob@example.net", "carol@example.net"}, nil)
+	other.ReceivedAt = t0.Add(-1 * time.Hour)
+	for _, e := range []*jmap.Email{first, widened, other} {
+		fm.addEmail(e)
+	}
+	if err := c.discoverGroupRooms(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs := groupResyncs(l)
+	if len(rs) != 2 {
+		t.Fatalf("group rooms %d, want 2", len(rs))
+	}
+	if empty := backfillEach(t, c, rs); len(empty) > 0 {
+		t.Errorf("empty after backfill: %v", empty)
+	}
+}

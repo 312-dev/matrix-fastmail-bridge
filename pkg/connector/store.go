@@ -259,6 +259,16 @@ func (s *store) claimEmail(ctx context.Context, emailID string, portal networkid
 	return owner == string(portal), err
 }
 
+// emailRoom is the room an email has been claimed for, or "".
+func (s *store) emailRoom(ctx context.Context, emailID string) (networkid.PortalID, error) {
+	var owner string
+	err := s.db.QueryRow(ctx, `SELECT portal_id FROM email_room WHERE login_id=$1 AND email_id=$2`, s.loginID, emailID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return networkid.PortalID(owner), err
+}
+
 // claimCopy records emailID as the bridged copy of the email with this
 // Message-ID unless another copy already is, and reports whether emailID
 // is (now) that copy.

@@ -20,6 +20,9 @@
 * VIP cards that hold only your own addresses get no room.
 * Group discovery spends `max_new_group_rooms` once per change in the people
   with rooms, not once per start, contact sync and reconnect.
+* Group discovery creates one room per thread, so a thread where someone
+  was newly CC'd no longer leaves an empty room for its earlier people, and
+  it skips mail already bridged into another room.
 * An email is bridged into one room only; backfill no longer copies it into
   a second room after routing changes.
 * Ghost profiles are set one at a time by the bridge, so rooms created

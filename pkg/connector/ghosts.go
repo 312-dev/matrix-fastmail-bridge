@@ -128,6 +128,21 @@ func (c *EmailClient) peopleFromKeys(keys []string) []*person {
 	return out
 }
 
+// inRoom reports an email already bridged into, or claimed for, a room.
+func (c *EmailClient) inRoom(ctx context.Context, emailID string) (bool, error) {
+	if c.Main.Bridge != nil && c.Main.Bridge.DB != nil {
+		row, err := c.Main.Bridge.DB.Message.GetFirstPartByID(ctx, c.UserLogin.ID, makeMessageID(emailID))
+		if err != nil {
+			return false, err
+		}
+		if row != nil {
+			return true, nil
+		}
+	}
+	owner, err := c.store.emailRoom(ctx, emailID)
+	return owner != "", err
+}
+
 // claimEmail makes portal the email's one room, unless it is already in
 // another (ruling 9: every email lands in exactly one room). Emails bridged
 // before the email_room table existed are found in bridgev2's own table.
