@@ -55,7 +55,7 @@ then whenever the content changes. A room without it has no record yet; use
 | `send_from` | the address the next email leaves from; always set |
 | `reason` | `chosen`, `addressed` (the address they last wrote to) or `default` |
 | `available` | your Fastmail identities, the valid values for `send_from`. A wildcard identity appears as `mailto:*@<domain>` and accepts any address at that domain, named in full |
-| `changeable` | `false` for group rooms |
+| `changeable` | `false` for group rooms (a group's sending address is chosen through `/v3/send_handle`, see `docs/design.md`) |
 
 In a group room `theirs` lists each person's primary address with source
 `seen`.

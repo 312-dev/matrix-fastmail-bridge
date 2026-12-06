@@ -1,5 +1,10 @@
 # Unreleased
 
+* Send-from picker: `GET`/`PUT /v3/send_handle/{roomId}` and the
+  `net.graysons.fastmail.handles` state event, the iMessage bridge's
+  contract plus `available_patterns` for wildcard identities; group rooms
+  can choose too, and a send from another identity in Fastmail moves the
+  choice (`chosen_by: "fastmail"`).
 * First version: incoming mail, VIP rooms, backfill, sending with a
   cooldown, read state, flags as pins and deletes both ways, and the
   identifiers contract (docs/identifiers.md).

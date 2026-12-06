@@ -77,6 +77,10 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   `clean-empty-rooms` (`cleanup.go`) removes rooms with no non-state event
   (its homeserver check and deletion are tested against fakes only).
 
+- Send-from picker (`sendhandle.go`): the iMessage send-handle contract
+  v1 for fastmail, documented in `docs/design.md` "Client contract".
+  Tested against fakes; the provisioning route is not exercised end to end.
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

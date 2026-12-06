@@ -171,8 +171,7 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 				return
 			}
 		}
-		pm.Chosen = chosen
-		c.savePortal(ctx, portal)
+		c.chooseSendFrom(ctx, portal, chosen, chosenByClient)
 	case http.MethodPost, http.MethodDelete:
 		var req struct {
 			URI string `json:"uri"`
@@ -223,7 +222,7 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	if r.Method != http.MethodGet {
-		c.publishIdentifiers(ctx, portal)
+		c.publishRoomState(ctx, portal)
 	}
 	view, err := c.identifiersFor(ctx, portal)
 	if err != nil {
@@ -236,8 +235,8 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 }
 
 // registerProvisioning adds GET, PUT, POST and DELETE
-// /v3/identifiers/{roomID} to the provisioning API, behind its usual
-// authentication.
+// /v3/identifiers/{roomID} and GET and PUT /v3/send_handle/{roomID} to the
+// provisioning API, behind its usual authentication.
 func (ec *EmailConnector) registerProvisioning() {
 	mp, ok := ec.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
 	if !ok {
@@ -247,26 +246,31 @@ func (ec *EmailConnector) registerProvisioning() {
 	if prov == nil || prov.GetRouter() == nil {
 		return
 	}
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		user := prov.GetUser(r)
-		portal, err := ec.Bridge.GetPortalByMXID(r.Context(), id.RoomID(r.PathValue("roomID")))
-		if err != nil || portal == nil || user == nil {
-			errIDNoRoom.Write(w)
-			return
-		}
-		var client *EmailClient
-		for _, l := range user.GetUserLogins() {
-			if l.ID == portal.Receiver {
-				client, _ = l.Client.(*EmailClient)
+	handler := func(serve func(*EmailClient, http.ResponseWriter, *http.Request, *bridgev2.Portal)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			user := prov.GetUser(r)
+			portal, err := ec.Bridge.GetPortalByMXID(r.Context(), id.RoomID(r.PathValue("roomID")))
+			if err != nil || portal == nil || user == nil {
+				errIDNoRoom.Write(w)
+				return
 			}
+			var client *EmailClient
+			for _, l := range user.GetUserLogins() {
+				if l.ID == portal.Receiver {
+					client, _ = l.Client.(*EmailClient)
+				}
+			}
+			if _, ok := portal.Metadata.(*PortalMetadata); client == nil || !ok {
+				errIDNoRoom.Write(w)
+				return
+			}
+			serve(client, w, r, portal)
 		}
-		if _, ok := portal.Metadata.(*PortalMetadata); client == nil || !ok {
-			errIDNoRoom.Write(w)
-			return
-		}
-		client.serveIdentifiers(w, r, portal)
 	}
 	for _, method := range []string{"GET", "PUT", "POST", "DELETE"} {
-		prov.GetRouter().HandleFunc(method+" /v3/identifiers/{roomID}", handler)
+		prov.GetRouter().HandleFunc(method+" /v3/identifiers/{roomID}", handler((*EmailClient).serveIdentifiers))
+	}
+	for _, method := range []string{"GET", "PUT"} {
+		prov.GetRouter().HandleFunc(method+" /v3/send_handle/{roomID}", handler((*EmailClient).serveSendHandle))
 	}
 }

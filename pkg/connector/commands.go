@@ -139,9 +139,7 @@ func (c *EmailClient) cmdSendFrom(ctx context.Context, portal *bridgev2.Portal, 
 	if strings.Contains(address, "*") || identityFor(c.getIdentities(), address) == nil {
 		return fmt.Sprintf("%s is not one of your Fastmail addresses.", address)
 	}
-	pm.Chosen = address
-	c.savePortal(ctx, portal)
-	c.publishIdentifiers(ctx, portal)
+	c.chooseSendFrom(ctx, portal, address, chosenByClient)
 	return fmt.Sprintf("This chat now sends from %s.", address)
 }
 

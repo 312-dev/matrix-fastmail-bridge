@@ -63,6 +63,9 @@ type PortalMetadata struct {
 	// wrote from.
 	Addressed string `json:"addressed,omitempty"`
 	Chosen    string `json:"chosen,omitempty"`
+	// ChosenBy says who set Chosen: "client" or "fastmail" (a send from
+	// another identity in Fastmail itself).
+	ChosenBy  string `json:"chosen_by,omitempty"`
 	TheirLast string `json:"their_last,omitempty"`
 
 	// Subject set with the subject command for the next email that has none.
@@ -70,6 +73,8 @@ type PortalMetadata struct {
 
 	// The identifiers state event content last sent to the room.
 	Published string `json:"published,omitempty"`
+	// The handles state event content last sent to the room.
+	PublishedHandles string `json:"published_handles,omitempty"`
 }
 
 // MessageMetadata is kept on the first part of every bridged email, and on

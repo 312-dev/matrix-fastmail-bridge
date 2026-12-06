@@ -540,12 +540,27 @@ func (c *EmailClient) portalAddressesChanged(ctx context.Context, portal *bridge
 	c.publishIdentifiers(ctx, portal)
 }
 
-// observeLive keeps a person room's sending-address record current
-// (ruling 6): their address the email came from, and the user's address it
-// was sent to.
+// observeLive keeps a room's sending-address record current (ruling 6). In
+// a person room: their address the email came from, and the user's address
+// it was sent to. In any room: an identity the user sent from in Fastmail
+// itself becomes the room's choice (chosen_by "fastmail").
 func (c *EmailClient) observeLive(ctx context.Context, portal *bridgev2.Portal, e *jmap.Email, r *route) {
 	pm, ok := portal.Metadata.(*PortalMetadata)
-	if !ok || r.fromMe || pm.Kind == portalKindGroup {
+	if !ok {
+		return
+	}
+	if r.fromMe {
+		// Sent from Fastmail itself (the bridge's own sends never get here):
+		// another identity there becomes the room's choice, as an iMessage
+		// send from an Apple device does.
+		from := firstAddress(e.From)
+		if _, current := c.sendingIdentity(pm); from != "" && from != current && c.sendableAddress(from) != "" {
+			pm.Chosen, pm.ChosenBy = from, chosenByFastmail
+			c.savePortal(ctx, portal)
+		}
+		return
+	}
+	if pm.Kind == portalKindGroup {
 		return
 	}
 	changed := false

@@ -61,8 +61,17 @@ func TestIdentifiersSetSendFrom(t *testing.T) {
 	if code, v := call(c, portal, http.MethodPut, `{"send_from":"mailto:alias@example.org"}`); code != 200 || v["send_from"] != "mailto:alias@example.org" || v["reason"] != "chosen" {
 		t.Errorf("%d %v", code, v)
 	}
-	if len(out.states) != 1 || !strings.Contains(out.states[0], `"reason":"chosen"`) {
-		t.Errorf("state events %v", out.states)
+	idStates := func() []string {
+		var got []string
+		for _, s := range out.stateLog {
+			if strings.Contains(s, " net.graysons.bridge.identifiers ") {
+				got = append(got, s)
+			}
+		}
+		return got
+	}
+	if got := idStates(); len(got) != 1 || !strings.Contains(got[0], `"reason":"chosen"`) {
+		t.Errorf("state events %v", got)
 	}
 	if code, v := call(c, portal, http.MethodPut, `{"send_from":"mailto:stranger@example.com"}`); code != 400 || v["errcode"] != "NET.GRAYSONS.BRIDGE.NOT_YOUR_ADDRESS" {
 		t.Errorf("%d %v", code, v)
@@ -74,9 +83,9 @@ func TestIdentifiersSetSendFrom(t *testing.T) {
 		t.Errorf("%d %v", code, v)
 	}
 	// Unchanged content is not sent again.
-	n := len(out.states)
+	n := len(out.stateLog)
 	call(c, portal, http.MethodPut, `{"send_from":null}`)
-	if len(out.states) != n {
+	if len(out.stateLog) != n {
 		t.Error("state event resent without a change")
 	}
 }

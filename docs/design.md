@@ -131,7 +131,8 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    else the one they last wrote to, else the default Fastmail identity. Candidates are the
    Fastmail identities (incl. aliases). Same state event and provisioning endpoint shape as
    send-handle, as part of the shared all-bridge contract; Seam's existing send-from menu
-   shows it; other clients use the `send-from` command.
+   shows it; other clients use the `send-from` command. Group rooms choose too. Contract:
+   "Client contract", send-from picker, below.
 7. **Email body (2026-12-05): cleaned, original attached.** Strip quoted history, signature
    and legal footer; keep formatting as Matrix `formatted_body` HTML (links, bold, lists);
    attach the full original as an `.html` file (Seam may render it in a reader). Trimming is
@@ -251,6 +252,42 @@ every address on the card (ruling 1). Errors: a malformed identifier is `M_INVAL
 one of the user's own addresses is `M_INVALID_PARAM` ("that is one of your own
 addresses"); an unknown phone number gives bridgev2's not-found response (`M_NOT_FOUND`). A chat started
 this way is created even with no mail yet, since the user is about to write.
+
+**Send-from picker (Grayson, 2026-12-05): the iMessage send-handle contract, v1.** Mirrors
+the iMessage bridge (Seam's `imessage_handles_contract.dart`) so one client picker serves
+both; Seam keeps a per-bridge contract file (`fastmail_handles_contract.dart`).
+
+- `GET /_matrix/provision/v3/send_handle/{roomId}` (through Seam's proxy,
+  `/_matrix/client/unstable/net.graysons.bridge/fastmail/v3/send_handle/{roomId}`), with the
+  same authentication as the bridge's other provisioning calls, returns the content below.
+- `PUT` on the same path with `{"send_from": "<uri>"}` chooses an address and
+  `{"send_from": null}` clears the choice. The choice is stored before the answer, which is
+  the new content, and every later email from the room uses it. A client treats an answer
+  whose `send_from` differs from what it asked for as "not applied".
+- Room state `net.graysons.fastmail.handles`, state key `""`, sent by the bridge bot only
+  when the content changes. Same content as the endpoint:
+
+| Field | Meaning |
+|---|---|
+| `send_from` | `mailto:` URI the next email goes from, or null when the account has no identity |
+| `reason` | `"chosen"` (a choice is set), `"addressed"` (the identity they last wrote to, the default for replies), or `"default"` (the account's default identity) |
+| `chosen_by` | with `"chosen"`: `"client"` (this API, or the `send-from` command) or `"fastmail"` (the user sent from another identity in Fastmail itself, which moves the choice there); otherwise null |
+| `addressed` | `mailto:` URI of the user's address they last wrote to, or null |
+| `their_address` | person room: `mailto:` URI of their address they last wrote from (else their first); group room: null |
+| `available` | the account's concrete identities as `mailto:` URIs |
+| `available_patterns` | wildcard identities as `mailto:*@domain` URIs (Fastmail addition): any address at the domain can send, so the picker offers "type a local part" for each |
+| `changeable` | always true: email groups can send from any identity, unlike iMessage groups |
+
+  No `service` field (iMessage's `"SMS"` does not apply).
+- `PUT` accepts an identity's own address or any address matching a pattern (recorded as
+  typed, lowercased); the pattern itself, a `tel:` URI or any other address is refused.
+- Errors, by HTTP status with errcode and message: 400 `NET.GRAYSONS.BRIDGE.NOT_YOUR_ADDRESS`
+  (not an address the account can send from) or `M_BAD_JSON`; 404 `M_NOT_FOUND` (not a
+  bridged room of this user); 503 `NET.GRAYSONS.BRIDGE.NOT_CONNECTED` (identities not loaded
+  yet). Never 409: nothing is unchangeable.
+
+The identifiers contract (`docs/identifiers.md`) still carries `send_from` for its own
+clients; both read and write the same per-room choice.
 
 ## Open, in order
 

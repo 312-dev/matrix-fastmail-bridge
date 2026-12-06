@@ -34,10 +34,11 @@ var generatedNameStateType = event.Type{Type: "dev.macoun.group_name", Class: ev
 var generatedNameContent = json.RawMessage(`{"generated":true}`)
 
 // publishRoomState sends the room state a portal carries besides what
-// bridgev2 sends: its identifiers (publishIdentifiers) and, for a group, the
-// generated-name marker. It runs after a room's events are handled.
+// bridgev2 sends: its identifiers (publishIdentifiers), its send handles
+// (publishHandles) and, for a group, the generated-name marker. It runs after a room's events are handled.
 func (c *EmailClient) publishRoomState(ctx context.Context, portal *bridgev2.Portal) {
 	c.publishIdentifiers(ctx, portal)
+	c.publishHandles(ctx, portal)
 	c.markGeneratedName(ctx, portal)
 }
 
