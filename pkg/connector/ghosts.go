@@ -28,9 +28,10 @@ package connector
 // A profile is set when the person's room is made or they join a group
 // room, and when a cardless sender's mail arrives. resyncGhosts sweeps the
 // existing ghosts after the contact directory is loaded on connect and
-// after each contact change, so a card renamed in Fastmail, or an address that moved to another card, reaches
-// Matrix without waiting for new mail. Synapse carries a global display
-// name change into the member event of every room the ghost is in.
+// after each contact change, so a card renamed in Fastmail, or an address
+// that moved to another card, reaches Matrix without waiting for new mail.
+// Synapse carries a global display name change into the member event of
+// every room the ghost is in.
 
 import (
 	"context"
