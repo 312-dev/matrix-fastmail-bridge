@@ -34,6 +34,7 @@ type sentEvent struct {
 	Room      id.RoomID
 	Sender    id.UserID
 	Type      event.Type
+	StateKey  string
 	Content   *event.Content
 	Timestamp time.Time
 	EventID   id.EventID
@@ -173,7 +174,11 @@ func (fi *fakeIntent) SendMessage(ctx context.Context, roomID id.RoomID, eventTy
 }
 
 func (fi *fakeIntent) SendState(ctx context.Context, roomID id.RoomID, eventType event.Type, stateKey string, content *event.Content, ts time.Time) (*mautrix.RespSendEvent, error) {
-	return &mautrix.RespSendEvent{EventID: fi.hs.record(roomID, fi.mxid, eventType, content, ts)}, nil
+	evtID := fi.hs.record(roomID, fi.mxid, eventType, content, ts)
+	fi.hs.mu.Lock()
+	fi.hs.events[len(fi.hs.events)-1].StateKey = stateKey
+	fi.hs.mu.Unlock()
+	return &mautrix.RespSendEvent{EventID: evtID}, nil
 }
 
 func (fi *fakeIntent) MarkRead(context.Context, id.RoomID, id.EventID, time.Time) error { return nil }

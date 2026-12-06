@@ -139,6 +139,19 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   and bridgev2 loads that ghost (portal.go:2705-2711). The 16 ghosts made
   that day stay registered on the homeserver.
 
+- Alias forwards (`aliasmail.go`): mail carrying addy.io's
+  `X-AnonAddy-Original-Sender` / `X-AnonAddy-Original-From-Header` is not
+  routed anywhere (ruling 23 amendment). Header names come from addy.io's
+  `app/Mail/ForwardEmail.php`; the live mail's bodies carry addy.io's
+  banner and `app.addy.io/deactivate` links and their From has addy.io's
+  reply-address shape, but the headers themselves were not read on the
+  live mailbox. The `clean-alias-mail` dry run is the check: forwards it
+  cannot see as marked show under "not marked as forwarded" and are kept.
+  `clean-alias-mail --apply` redacts the forwards in note-to-self rooms,
+  deletes their message, email_room, email_copy and thread rows, and has
+  the bot kick the aliases' ghosts; the ghosts are not deactivated on
+  Synapse. Tested against the in-process bridge only.
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

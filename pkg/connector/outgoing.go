@@ -82,6 +82,8 @@ type outbox interface {
 	roomHasContent(ctx context.Context, roomID id.RoomID) (bool, error)
 	roomName(ctx context.Context, roomID id.RoomID) (string, error)
 	deletePortals(ctx context.Context, portals []*database.Portal)
+	redact(ctx context.Context, roomID id.RoomID, evt id.EventID, reason string)
+	leave(ctx context.Context, roomID id.RoomID, userID id.UserID, reason string)
 }
 
 type bridgeOutbox struct{ br func() *bridgev2.Bridge }

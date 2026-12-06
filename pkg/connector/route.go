@@ -87,6 +87,11 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 	if e.ListID != "" && !c.Main.Config.BridgeListMail {
 		return nil, nil
 	}
+	// Someone else's mail with From rewritten to one of the user's
+	// addresses (aliasmail.go).
+	if isAliasForward(e) {
+		return nil, nil
+	}
 	from := firstAddress(e.From)
 	if from == "" {
 		return nil, nil

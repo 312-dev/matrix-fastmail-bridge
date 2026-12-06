@@ -127,6 +127,14 @@ func (f *fakeOutbox) deletePortals(ctx context.Context, portals []*database.Port
 	}
 }
 
+func (f *fakeOutbox) redact(ctx context.Context, roomID id.RoomID, evt id.EventID, reason string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.redacted = append(f.redacted, evt)
+}
+
+func (f *fakeOutbox) leave(ctx context.Context, roomID id.RoomID, userID id.UserID, reason string) {}
+
 func (f *fakeOutbox) roomName(ctx context.Context, roomID id.RoomID) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

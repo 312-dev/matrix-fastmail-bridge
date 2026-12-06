@@ -1,5 +1,8 @@
 # Unreleased
 
+* Mail forwarded by addy.io (From rewritten to an alias at one of your
+  domains) is no longer bridged as a note to self, or at all.
+  `clean-alias-mail [--apply]` removes forwards bridged before.
 * New Chat answers as soon as the room exists instead of after its
   history: the newest emails fill in right after, oldest first, and a
   message typed meanwhile goes out after them. A room whose history was

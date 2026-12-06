@@ -59,6 +59,20 @@ func (ec *EmailConnector) registerCommands() {
 				}
 			},
 		},
+		&commands.FullHandler{
+			Name:          "clean-alias-mail",
+			RequiresLogin: true,
+			Help: commands.HelpMeta{Section: helpSectionEmail, Args: "[--apply]",
+				Description: "List mail an alias service (addy.io) forwarded into your note-to-self rooms. With --apply, redact it and remove the aliases' ghosts."},
+			Func: func(ce *commands.Event) {
+				apply := strings.TrimSpace(ce.RawArgs) == "--apply"
+				for _, login := range ce.User.GetUserLogins() {
+					if c, ok := login.Client.(*EmailClient); ok {
+						ce.Reply("%s", c.cleanAliasMail(ce.Ctx, apply))
+					}
+				}
+			},
+		},
 		portalCmd("send-now", "", "Send the waiting email now instead of at the end of its cooldown.",
 			func(ce *commands.Event, c *EmailClient) { ce.Reply(c.cmdSendNow(ce.Ctx, ce.Portal)) }),
 		portalCmd("cancel", "", "Drop the waiting email without sending it.",

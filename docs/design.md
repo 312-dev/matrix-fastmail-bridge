@@ -279,7 +279,15 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    room; the ghost only stands in for the address. Mail from any of your addresses, a
    reply alias at a wildcard identity's domain included, is sent as you under the login's
    one remote id, never through a ghost of that address (found live 2026-12-06: 16 alias
-   ghosts in one backfill). For the default identity the ghost's id is the login's own
+   ghosts in one backfill). **Amendment (Grayson, 2026-12-06): forwards are not notes.**
+   Mail an alias service forwarded is someone else's and is not bridged at all, in any
+   room; it stays in Fastmail like mail from anyone not started. addy.io rewrites From to a
+   reply address at the alias's domain (`alias+sender=domain@aliasdomain`), which a wildcard
+   identity makes one of yours; it is recognised by the `X-AnonAddy-Original-Sender` and
+   `X-AnonAddy-Original-From-Header` headers addy.io adds to every forward, not by the
+   address's shape. Notes to self are only mail you wrote. Forwards bridged before this are
+   removed with `clean-alias-mail` (dry run by default, `--apply` redacts them, drops their
+   rows and kicks the aliases' ghosts from the room). For the default identity the ghost's id is the login's own
    remote id, so the room's member list seats the user without one (bridgev2
    accepts a member that is only "from me") and the ghost keeps its entry. Routing: mail from
    one of your identities whose To and CC are all your own addresses goes to the note-to-self

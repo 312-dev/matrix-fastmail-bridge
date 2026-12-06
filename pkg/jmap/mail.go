@@ -72,6 +72,10 @@ type Email struct {
 	AutoSubmitted string `json:"header:Auto-Submitted:asText,omitempty"`
 	ListID        string `json:"header:List-Id:asText,omitempty"`
 	ContentType   string `json:"header:Content-Type:asText,omitempty"`
+	// The real sender of mail forwarded by the addy.io alias service, which
+	// rewrites From to a reply address at the alias's domain.
+	AnonAddySender string `json:"header:X-AnonAddy-Original-Sender:asText,omitempty"`
+	AnonAddyFrom   string `json:"header:X-AnonAddy-Original-From-Header:asText,omitempty"`
 
 	BodyStructure *BodyPart            `json:"bodyStructure,omitempty"`
 	TextBody      []BodyPart           `json:"textBody,omitempty"`
@@ -87,6 +91,7 @@ var DefaultEmailProperties = []string{
 	"messageId", "inReplyTo", "references", "sender", "from", "to", "cc", "bcc", "replyTo",
 	"subject", "sentAt", "preview",
 	"header:Auto-Submitted:asText", "header:List-Id:asText", "header:Content-Type:asText",
+	"header:X-AnonAddy-Original-Sender:asText", "header:X-AnonAddy-Original-From-Header:asText",
 	"bodyStructure", "textBody", "htmlBody", "attachments", "bodyValues",
 }
 

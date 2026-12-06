@@ -282,3 +282,19 @@ func (s *store) claimCopy(ctx context.Context, messageID, emailID string) (bool,
 	err = s.db.QueryRow(ctx, `SELECT email_id FROM email_copy WHERE login_id=$1 AND message_id=$2`, s.loginID, messageID).Scan(&owner)
 	return owner == emailID, err
 }
+
+// forgetEmail drops an email's room and note-to-self copy records, for an
+// email taken out of its room.
+func (s *store) forgetEmail(ctx context.Context, emailID string) error {
+	if _, err := s.db.Exec(ctx, `DELETE FROM email_room WHERE login_id=$1 AND email_id=$2`, s.loginID, emailID); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, `DELETE FROM email_copy WHERE login_id=$1 AND email_id=$2`, s.loginID, emailID)
+	return err
+}
+
+// forgetThread drops a thread's room record if it is portal.
+func (s *store) forgetThread(ctx context.Context, threadID string, portal networkid.PortalID) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM email_thread WHERE login_id=$1 AND thread_id=$2 AND portal_id=$3`, s.loginID, threadID, string(portal))
+	return err
+}
