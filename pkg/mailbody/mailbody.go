@@ -66,6 +66,42 @@ func ReferencedCIDs(src string) map[string]bool {
 	return out
 }
 
+// HasContent reports whether an HTML body shows anything: text other than
+// whitespace, or a picture or embedded object. Empty tags, line breaks,
+// styles and an empty signature wrapper are not content.
+func HasContent(src string) bool {
+	if strings.TrimSpace(src) == "" {
+		return false
+	}
+	doc, err := nethtml.Parse(strings.NewReader(src))
+	if err != nil {
+		return true
+	}
+	return showsSomething(findBody(doc))
+}
+
+func showsSomething(n *nethtml.Node) bool {
+	switch n.Type {
+	case nethtml.TextNode:
+		return strings.TrimSpace(n.Data) != ""
+	case nethtml.ElementNode:
+		switch n.DataAtom {
+		case atom.Head, atom.Script, atom.Style, atom.Title, atom.Template, atom.Noscript:
+			return false
+		case atom.Img, atom.Svg, atom.Video, atom.Object, atom.Embed, atom.Iframe, atom.Hr:
+			return true
+		}
+	case nethtml.CommentNode, nethtml.DoctypeNode:
+		return false
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if showsSomething(c) {
+			return true
+		}
+	}
+	return false
+}
+
 // FromHTML cleans an HTML body.
 func FromHTML(src string, opt Options) Body {
 	b := fromHTML(src, opt)

@@ -4,6 +4,8 @@ package connector
 // of several parts: the full original as an .html file first (so the room's
 // newest event, which chat lists preview, is never it), then any notice of
 // newly CC'd people, the cleaned text, and each real attachment below it.
+// An original with nothing visible in it is left out, and an email with no
+// text but attachments is its attachments alone.
 
 import (
 	"bytes"
@@ -154,6 +156,18 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 		content.Body = e.Preview
 		content.FormattedBody = html.EscapeString(e.Preview)
 	}
+	// Nothing to say: an email that is only attachments shows them alone,
+	// below; one with none shows its subject, or a placeholder.
+	emptyText := strings.TrimSpace(content.Body) == ""
+	if emptyText {
+		if s := strings.TrimSpace(e.Subject); s != "" {
+			content.Body = "**" + s + "**"
+			content.FormattedBody = "<strong>" + html.EscapeString(s) + "</strong>"
+		} else {
+			content.Body = "(empty email)"
+			content.FormattedBody = "<em>(empty email)</em>"
+		}
+	}
 	fromMe := c.isMine(firstAddress(e.From))
 	cm := &bridgev2.ConvertedMessage{}
 	if len(opts.joined) > 0 {
@@ -172,13 +186,15 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 			Content: &event.MessageEventContent{MsgType: event.MsgNotice, Body: "Added to the conversation: " + strings.Join(names, ", ")},
 		})
 	}
-	cm.Parts = append(cm.Parts, &bridgev2.ConvertedMessagePart{
+	textPart := &bridgev2.ConvertedMessagePart{
 		ID:         partText,
 		Type:       event.EventMessage,
 		Content:    content,
 		Extra:      extra,
 		DBMetadata: emailMetadata(e, fromMe, c.mailbox("trash")),
-	})
+	}
+	cm.Parts = append(cm.Parts, textPart)
+	textAt := len(cm.Parts) - 1
 
 	cids := mailbody.ReferencedCIDs(htmlSrc)
 	quoted := map[string]bool{}
@@ -201,12 +217,22 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 		}
 		cm.Parts = append(cm.Parts, part)
 	}
+	if emptyText && len(cm.Parts) > textAt+1 {
+		// The first attachment takes the text part's place and the email's
+		// state, as the first message of mail sent from Matrix does.
+		first := cm.Parts[textAt+1]
+		first.ID, first.Extra, first.DBMetadata = partText, extra, textPart.DBMetadata
+		cm.Parts = slices.Delete(cm.Parts, textAt, textAt+1)
+	}
 
-	if c.Main.Config.AttachOriginal {
-		original := htmlSrc
-		if strings.TrimSpace(original) == "" {
-			original = "<pre>" + html.EscapeString(textSrc) + "</pre>"
-		}
+	original := ""
+	if mailbody.HasContent(htmlSrc) {
+		original = htmlSrc
+	} else if strings.TrimSpace(textSrc) != "" {
+		original = "<pre>" + html.EscapeString(textSrc) + "</pre>"
+	}
+	// An original with nothing visible in it is not attached.
+	if c.Main.Config.AttachOriginal && original != "" {
 		name := originalFileName(e.Subject)
 		data := []byte(original)
 		url, file, err := up.UploadMedia(ctx, roomID, data, name, "text/html")

@@ -138,3 +138,23 @@ func TestKeptCIDsExcludeQuotedImages(t *testing.T) {
 		t.Errorf("with quotes kept, cids %v", b.CIDs)
 	}
 }
+
+func TestHasContent(t *testing.T) {
+	for src, want := range map[string]bool{
+		"":                              false,
+		" \n\t":                         false,
+		"<div></div>":                   false,
+		"<div><br></div>":               false,
+		"<p>&nbsp;</p><!-- x -->":       false,
+		`<div class="signature"></div>`: false,
+		"<html><head><title>Hi</title><style>p{}</style></head><body><br></body></html>": false,
+		"<div>ok</div>":                     true,
+		`<p><img src="cid:a1"></p>`:         true,
+		"plain text, no tags":               true,
+		`<div class="signature">Gray</div>`: true,
+	} {
+		if got := HasContent(src); got != want {
+			t.Errorf("HasContent(%q) = %v, want %v", src, got, want)
+		}
+	}
+}

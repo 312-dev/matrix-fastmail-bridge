@@ -30,7 +30,8 @@ send_delay_seconds: 60
 pending_reaction: true
 
 # Incoming email bodies: remove quoted history and signatures (with legal
-# footers), and attach the full original as an .html file.
+# footers), and attach the full original as an .html file (unless it shows
+# nothing).
 strip_quotes: true
 strip_signatures: true
 attach_original: true

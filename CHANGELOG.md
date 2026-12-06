@@ -1,5 +1,9 @@
 # Unreleased
 
+* An email that is only an attachment arrives as that attachment, without
+  an empty text message (shown in Seam as an unknown message) or an
+  `email.html` original with nothing in it.
+
 * New Chat with one of your own addresses starts a note-to-self chat
   instead of failing with "that is one of your own addresses". Mail you
   send only to your own addresses lands there, once per note.

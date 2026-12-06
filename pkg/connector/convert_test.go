@@ -240,3 +240,76 @@ func TestBounceOriginalMessageID(t *testing.T) {
 		t.Errorf("garbage gave %q", got)
 	}
 }
+
+// textEmail is an email as Fastmail returns one with both bodies: a text
+// part and an HTML part.
+func textEmail(id, text, htm string) *jmap.Email {
+	e := mkEmail(id, "T-"+id, "bob@example.net", []string{"me@example.org"}, nil)
+	e.Subject = ""
+	e.TextBody = []jmap.BodyPart{{PartID: "1", Type: "text/plain"}}
+	e.HTMLBody = []jmap.BodyPart{{PartID: "2", Type: "text/html"}}
+	e.BodyValues = map[string]jmap.BodyValue{"1": {Value: text}, "2": {Value: htm}}
+	return e
+}
+
+// An email that is only an attachment bridges as that attachment: no empty
+// text event (which clients show as an unknown message) and no original
+// file for an HTML body with nothing visible in it. The attachment carries
+// the email's state in the text part's place.
+func TestConvertEmptyBodyWithAttachment(t *testing.T) {
+	for _, htm := range []string{
+		"",
+		" \r\n",
+		"<div><br></div>",
+		"<div></div>", // what fillBody writes for a file sent alone from Matrix
+		`<html><head><style>p{margin:0}</style></head><body><p>&nbsp;</p><div class="signature"></div></body></html>`,
+	} {
+		c, fm := newTestClient(t)
+		fm.blobs["Bjson"] = []byte(`{"a":1}`)
+		e := textEmail("M1", "", htm)
+		e.Attachments = []jmap.BodyPart{{BlobID: "Bjson", Type: "application/json", Name: "harris-kb.json", Size: 7, Disposition: "attachment"}}
+		up := &fakeUploader{}
+		cm, err := c.convertEmail(context.Background(), up, "!r:example.org", e, convertOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parts []string
+		for _, p := range cm.Parts {
+			parts = append(parts, fmt.Sprintf("%q=%s:%q", p.ID, p.Content.MsgType, p.Content.Body))
+		}
+		if got := strings.Join(parts, " "); got != `""=m.file:"harris-kb.json"` {
+			t.Errorf("html %q: parts %s", htm, got)
+		}
+		if strings.Join(up.uploads, ",") != "harris-kb.json" {
+			t.Errorf("html %q: uploads %v", htm, up.uploads)
+		}
+		if p := partByID(cm, ""); p == nil || p.DBMetadata == nil || p.DBMetadata.(*MessageMetadata).MessageID != "M1@example.com" {
+			t.Errorf("html %q: the attachment does not carry the email's state", htm)
+		}
+	}
+}
+
+// An email with no body and no attachments still shows something: its
+// subject, or a placeholder when it has none. Never an empty event.
+func TestConvertEmptyEmail(t *testing.T) {
+	c, _ := newTestClient(t)
+	for _, tc := range []struct{ subject, want string }{
+		{"Lunch?", "Lunch?"},
+		{"", "(empty email)"},
+	} {
+		e := textEmail("M1", "", "<div><br></div>")
+		e.Subject = tc.subject
+		up := &fakeUploader{}
+		cm, err := c.convertEmail(context.Background(), up, "!r:example.org", e, convertOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cm.Parts) != 1 || len(up.uploads) != 0 {
+			t.Fatalf("subject %q: %d parts, uploads %v", tc.subject, len(cm.Parts), up.uploads)
+		}
+		text := partByID(cm, "")
+		if text == nil || !strings.Contains(text.Content.Body, tc.want) || !strings.Contains(text.Content.FormattedBody, tc.want) {
+			t.Errorf("subject %q: text part %+v", tc.subject, text)
+		}
+	}
+}

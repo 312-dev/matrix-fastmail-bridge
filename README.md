@@ -29,7 +29,9 @@ public endpoint is needed.
   changes, 25 by default).
 - **Incoming mail.** Quoted history, signatures and legal footers are
   removed; the full original is attached as an `.html` file, sent just
-  before the text so chat lists preview the text. The first
+  before the text so chat lists preview the text (not when it shows
+  nothing). An email with no text but attachments is just its
+  attachments; one with neither shows its subject. The first
   message of each email thread starts with its subject in bold. Real
   attachments become their own messages; small inline images (logos,
   signature icons, tracking pixels) and pictures that are only in the quoted

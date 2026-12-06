@@ -136,12 +136,16 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
 7. **Email body (2026-12-05): cleaned, original attached.** Strip quoted history, signature
    and legal footer; keep formatting as Matrix `formatted_body` HTML (links, bold, lists);
    attach the full original as an `.html` file (Seam may render it in a reader). Trimming is
-   heuristic, which is why the original is always attached. The original is its own
+   heuristic, which is why the original is attached. The original is its own
    `m.file` event sent before the text, so a room's newest event, which chat lists preview,
    is the text or an attachment (Grayson, same day: other clients keep the file). Pictures shown only inside the
    stripped quote are not bridged as attachments: a Fastmail reply re-embeds the quoted
    message's pictures, which arrived with that message (found live, same day). They stay in
-   the original.
+   the original. No original is attached when its HTML shows nothing (whitespace, empty tags,
+   `<br>`, an empty signature wrapper), and an email with no text but attachments sends no
+   text event: its first attachment carries the email's state in the text part's place. One
+   with neither shows its subject in bold, or "(empty email)" (found live 2026-12-06: a
+   file-only note to self arrived as an 11-byte `email.html` and an empty `m.text`).
 9. **Group emails (2026-12-05): their own group chat.** One group room per set of people
    (you + everyone on To/CC), named after them; subjects mark separate threads inside it.
    The name is built by the bridge, so the room carries the state event
