@@ -35,7 +35,8 @@ import (
 // suggester reads.
 //
 // Person portals are "card:<card id>" for someone with a Fastmail contact
-// card and "mailto:<address>" for a bare address; group portals are
+// card and "mailto:<address>" for a bare address, which for one of the
+// user's own addresses is that address's note-to-self room; group portals are
 // "group:<hash>" of the people in them. Every portal has the login as
 // Receiver: a mailbox is private to one account.
 //

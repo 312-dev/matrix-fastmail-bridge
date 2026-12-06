@@ -233,6 +233,26 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    auto-replied`): an `m.notice`, no notification. Bounces: attached to the user's own
    message as a failure (⚠️ + standard error notice). Mailing-list posts (`List-Id`): left
    out of person chats, stay in Fastmail; toggle `bridge_list_mail`, default off.
+23. **Note to self (Grayson, 2026-12-06): your own address is a chat.** New Chat with one of
+   your own addresses starts an email chat with yourself, as emailing yourself in Fastmail
+   does. One room per address, `mailto:<address>`, created by `create_dm` (a second call
+   returns it) and never ahead of time for every identity. The other party is the ghost of
+   that address, named after the identity that sends as it (else the address), never after a
+   contact card that lists it. Your messages there are yours (double puppeting), as in every
+   room; the ghost only stands in for the address. For the default identity the ghost's id is
+   the login's own remote id, so the room's member list seats the user without one (bridgev2
+   accepts a member that is only "from me") and the ghost keeps its entry. Routing: mail from
+   one of your identities whose To and CC are all your own addresses goes to the note-to-self
+   room of the first of those recipients that has one, live and in history; without one it
+   stays in Fastmail like mail from anyone not started. Mail with anyone else on it routes as
+   before. A note to self can be in Fastmail twice (the copy in Sent and the one delivered to
+   the inbox, sharing a Message-ID), so only the first copy seen is bridged (`email_copy`),
+   and a send from the room records its own copy so the delivered one is not echoed. History
+   asks Fastmail only for mail to the address from your identities. Sending from the room
+   writes to its address alone, from the address the send-from picker gives (send_handle). Its
+   identifiers are fixed, as a group's are: `changeable: false`, and adding, removing or
+   choosing through `/v3/identifiers` is refused (`NOT_CHANGEABLE`). VIP sync is unchanged: a
+   VIP card holding only your own addresses still gets no room.
 
 ## Client contract (for Seam)
 
@@ -251,9 +271,10 @@ under the `fastmail` login (the same calls Seam's New Chat makes for other netwo
 `{identifier}` may be a bare address, a `mailto:` URI or `Name <address>` (the name is used
 when no contact card names the person); a phone number or `tel:` URI works only when a
 contact card holds it. An address on a contact card opens that card's room, which holds
-every address on the card (ruling 1). Errors: a malformed identifier is `M_INVALID_PARAM`;
-one of the user's own addresses is `M_INVALID_PARAM` ("that is one of your own
-addresses"); an unknown phone number gives bridgev2's not-found response (`M_NOT_FOUND`). A chat started
+every address on the card (ruling 1). One of the user's own addresses (an identity, or any
+address at a wildcard identity's domain) resolves like anyone else and opens that address's
+note-to-self room (ruling 23). Errors: a malformed identifier is `M_INVALID_PARAM`; an
+unknown phone number gives bridgev2's not-found response (`M_NOT_FOUND`). A chat started
 this way is created even with no mail yet, since the user is about to write.
 
 **Send-from picker (Grayson, 2026-12-05): the iMessage send-handle contract, v1.** Mirrors

@@ -65,7 +65,9 @@ func (c *EmailClient) identifiersFor(ctx context.Context, portal *bridgev2.Porta
 		for _, r := range rows {
 			view.Theirs = append(view.Theirs, theirIdentifier{URI: mailtoURI(r.Address), Source: r.Source, LastWroteFrom: r.Address == pm.TheirLast})
 		}
-		view.Changeable = true
+		// A note-to-self room is with one of the user's own addresses only;
+		// like a group, it picks its sending address through send_handle.
+		view.Changeable = c.selfAddress(portal.ID) == ""
 	}
 	for _, ident := range c.getIdentities() {
 		view.Available = append(view.Available, mailtoURI(ident.Email))
@@ -113,7 +115,7 @@ func (o bridgeOutbox) state(ctx context.Context, roomID id.RoomID, evtType event
 
 var (
 	errIDNotYours      = mautrix.RespError{ErrCode: "NET.GRAYSONS.BRIDGE.NOT_YOUR_ADDRESS", Err: "That address is not one of this login's addresses.", StatusCode: http.StatusBadRequest}
-	errIDFixed         = mautrix.RespError{ErrCode: "NET.GRAYSONS.BRIDGE.NOT_CHANGEABLE", Err: "This chat's identifiers cannot be changed (a group).", StatusCode: http.StatusConflict}
+	errIDFixed         = mautrix.RespError{ErrCode: "NET.GRAYSONS.BRIDGE.NOT_CHANGEABLE", Err: "This chat's identifiers cannot be changed (a group or a note to self).", StatusCode: http.StatusConflict}
 	errIDNoRoom        = mautrix.RespError{ErrCode: mautrix.MNotFound.ErrCode, Err: "Not a bridged room for this login.", StatusCode: http.StatusNotFound}
 	errIDNotReady      = mautrix.RespError{ErrCode: "NET.GRAYSONS.BRIDGE.NOT_CONNECTED", Err: "The bridge is not connected yet.", StatusCode: http.StatusServiceUnavailable}
 	errIDBadJSON       = mautrix.RespError{ErrCode: mautrix.MBadJSON.ErrCode, Err: "Expected {\"send_from\": \"<uri>\" | null} or {\"uri\": \"<uri>\"}.", StatusCode: http.StatusBadRequest}
@@ -157,7 +159,7 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 			errIDBadJSON.Write(w)
 			return
 		}
-		if pm.Kind == portalKindGroup {
+		if pm.Kind == portalKindGroup || c.selfAddress(portal.ID) != "" {
 			errIDFixed.Write(w)
 			return
 		}
@@ -180,7 +182,7 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 			errIDBadJSON.Write(w)
 			return
 		}
-		if pm.Kind == portalKindGroup {
+		if pm.Kind == portalKindGroup || c.selfAddress(portal.ID) != "" {
 			errIDFixed.Write(w)
 			return
 		}

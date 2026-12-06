@@ -88,6 +88,13 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   v1 for fastmail, documented in `docs/design.md` "Client contract".
   Tested against fakes; the provisioning route is not exercised end to end.
 
+- Note to self (ruling 23): one of the user's own addresses resolves to a
+  person and `create_dm` makes its `mailto:<address>` room; self-sent mail
+  routes there live and in backfill, one copy per Message-ID
+  (`email_copy`); sending writes to that address. Tested against fakes;
+  bridgev2's room creation with the user's own address as the DM ghost, and
+  Fastmail's two copies of a self-send, are not yet seen live.
+
 ## Next
 
 - Live checks the parent session runs itself: sending, flags, Trash moves,

@@ -40,6 +40,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"github.com/312-dev/matrix-fastmail-bridge/pkg/jmap"
 )
 
 // syncGhosts brings each person's ghost profile up to date, once per
@@ -85,6 +87,11 @@ func (c *EmailClient) resyncGhosts(ctx context.Context) {
 		// A card whose primary address another card owns has no ghost of
 		// its own: that address's ghost belongs to the owner.
 		if c.dir.personFor(addr, "").CardID != p.CardID {
+			continue
+		}
+		// The ghost of one of the user's own addresses is named after the
+		// identity (selfPerson), not after a card that lists the address.
+		if c.isMine(addr) {
 			continue
 		}
 		ghost, err := c.Main.Bridge.DB.Ghost.GetByID(ctx, makeUserID(addr))
@@ -134,6 +141,21 @@ func (c *EmailClient) claimEmail(ctx context.Context, emailID string, portal net
 	ok, err := c.store.claimEmail(ctx, emailID, portal)
 	if err != nil {
 		zerolog.Ctx(ctx).Err(err).Str("email_id", emailID).Msg("Failed to record the email's room")
+		return false
+	}
+	return ok
+}
+
+// claimSelfCopy reports whether e is the copy of a note to self to bridge:
+// the first copy seen of its Message-ID (see email_copy). Mail without a
+// Message-ID is always bridged.
+func (c *EmailClient) claimSelfCopy(ctx context.Context, e *jmap.Email) bool {
+	if len(e.MessageID) == 0 || e.MessageID[0] == "" {
+		return true
+	}
+	ok, err := c.store.claimCopy(ctx, e.MessageID[0], e.ID)
+	if err != nil {
+		zerolog.Ctx(ctx).Err(err).Str("email_id", e.ID).Msg("Failed to record the note to self's copy")
 		return false
 	}
 	return ok

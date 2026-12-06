@@ -440,16 +440,20 @@ func (c *EmailClient) GetUserInfo(ctx context.Context, ghost *bridgev2.Ghost) (*
 	if address == "" {
 		return nil, fmt.Errorf("ghost id %q is not a mailto: address", ghost.ID)
 	}
+	if c.isMine(address) {
+		return c.userInfoFor(c.selfPerson(address)), nil
+	}
 	return c.userInfoFor(c.dir.personFor(address, ghost.Name)), nil
 }
 
 // resolvePerson reads a start-chat identifier: an address (bare, mailto: or
-// "Name <address>") or a phone number on one of the user's cards.
+// "Name <address>") or a phone number on one of the user's cards. One of the
+// user's own addresses is the user (selfPerson), for a note-to-self chat.
 func (c *EmailClient) resolvePerson(identifier string) (*person, error) {
 	identifier = strings.TrimSpace(identifier)
 	if address := normalizeAddress(identifier); address != "" {
 		if c.isMine(address) {
-			return nil, errOwnAddress
+			return c.selfPerson(address), nil
 		}
 		name := ""
 		if i := strings.Index(identifier, "<"); i > 0 {
@@ -466,9 +470,49 @@ func (c *EmailClient) resolvePerson(identifier string) (*person, error) {
 	return nil, errBadIdentifier
 }
 
+// selfPerson is the other party of a note-to-self chat: one of the user's
+// own addresses, named after the identity that sends as it. It never has a
+// card, even when the user keeps a contact card of their own.
+func (c *EmailClient) selfPerson(address string) *person {
+	address = normalizeAddress(address)
+	name := ""
+	if ident := identityFor(c.getIdentities(), address); ident != nil {
+		name = strings.TrimSpace(ident.Name)
+	}
+	return &person{Key: personKey("", address), Emails: []string{address}, Name: name}
+}
+
+// isSelf reports a person who is one of the user's own addresses.
+func (c *EmailClient) isSelf(p *person) bool {
+	return p.CardID == "" && len(p.Emails) == 1 && c.isMine(p.Emails[0])
+}
+
+// selfAddress is the user's own address a note-to-self room is with, or ""
+// for any other room. A note-to-self room is the bare-address room
+// ("mailto:<address>") of one of the user's own addresses.
+func (c *EmailClient) selfAddress(portalID networkid.PortalID) string {
+	if a := addressFromUserID(networkid.UserID(portalID)); a != "" && c.isMine(a) {
+		return a
+	}
+	return ""
+}
+
 // existingPersonPortal is the room already holding any of p's addresses.
+// The user's own addresses belong only to their note-to-self rooms, so they
+// never find another person's room, even one whose card lists them.
 func (c *EmailClient) existingPersonPortal(ctx context.Context, p *person) (networkid.PortalID, error) {
+	if c.isSelf(p) {
+		want := addrPortalID(p.primary())
+		id, err := c.store.portalForAddress(ctx, p.primary())
+		if err != nil || id != want {
+			return "", err
+		}
+		return id, nil
+	}
 	for _, a := range p.Emails {
+		if c.isMine(a) {
+			continue
+		}
 		id, err := c.store.portalForAddress(ctx, a)
 		if err != nil || id != "" {
 			return id, err
@@ -481,6 +525,9 @@ func (c *EmailClient) existingPersonPortal(ctx context.Context, p *person) (netw
 // (ruling 1): every address on the card, or the one bare address. An
 // address already in another person's room stays there.
 func (c *EmailClient) preparePersonPortal(ctx context.Context, p *person) (networkid.PortalID, *PortalMetadata, error) {
+	if c.isSelf(p) {
+		return c.prepareSelfPortal(ctx, p.primary())
+	}
 	portalID, err := c.existingPersonPortal(ctx, p)
 	if err != nil {
 		return "", nil, err
@@ -503,6 +550,27 @@ func (c *EmailClient) preparePersonPortal(ctx context.Context, p *person) (netwo
 		}
 	}
 	return portalID, meta, nil
+}
+
+// prepareSelfPortal names the note-to-self room for one of the user's own
+// addresses and records the address there. A row left for that address in
+// another person's room (a card that lists it) moves here: mail is never
+// routed to that room by the user's own address.
+func (c *EmailClient) prepareSelfPortal(ctx context.Context, address string) (networkid.PortalID, *PortalMetadata, error) {
+	portalID := addrPortalID(address)
+	current, err := c.store.portalForAddress(ctx, address)
+	if err != nil {
+		return "", nil, err
+	}
+	if current != "" && current != portalID {
+		if err = c.store.deleteAddress(ctx, current, address); err != nil {
+			return "", nil, err
+		}
+	}
+	if err = c.store.putAddress(ctx, portalID, address, sourceSeen); err != nil {
+		return "", nil, err
+	}
+	return portalID, &PortalMetadata{Kind: portalKindPerson}, nil
 }
 
 // applyCardToPortal brings a person room's addresses in line with its card

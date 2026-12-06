@@ -55,7 +55,7 @@ then whenever the content changes. A room without it has no record yet; use
 | `send_from` | the address the next email leaves from; always set |
 | `reason` | `chosen`, `addressed` (the address they last wrote to) or `default` |
 | `available` | your Fastmail identities, the valid values for `send_from`. A wildcard identity appears as `mailto:*@<domain>` and accepts any address at that domain, named in full |
-| `changeable` | `false` for group rooms (a group's sending address is chosen through `/v3/send_handle`, see `docs/design.md`) |
+| `changeable` | `false` for group rooms and note-to-self rooms (their sending address is chosen through `/v3/send_handle`, see `docs/design.md`) |
 
 In a group room `theirs` lists each person's primary address with source
 `seen`.
@@ -88,7 +88,7 @@ the content above and, if it changed anything, sends the state event.
 | 409 | `NET.GRAYSONS.BRIDGE.ALREADY_PRESENT` | `POST` of an identifier the chat already holds |
 | 409 | `NET.GRAYSONS.BRIDGE.IN_ANOTHER_CHAT` | `POST` of an identifier that belongs to another chat |
 | 409 | `NET.GRAYSONS.BRIDGE.LAST_IDENTIFIER` | `DELETE` of the chat's only identifier |
-| 409 | `NET.GRAYSONS.BRIDGE.NOT_CHANGEABLE` | any change in a group room |
+| 409 | `NET.GRAYSONS.BRIDGE.NOT_CHANGEABLE` | any change in a group room or a note-to-self room |
 | 404 | `M_NOT_FOUND` | not a bridged room of this login |
 | 503 | `NET.GRAYSONS.BRIDGE.NOT_CONNECTED` | the bridge has not loaded the account's identities yet |
 

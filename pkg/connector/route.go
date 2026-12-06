@@ -11,6 +11,9 @@ package connector
 //     was started. A thread stays in its group room when someone is newly
 //     CC'd; they join with a notice. bridge_group_threads off sends such
 //     mail to the sender's room instead.
+//   - Mail the user sent only to their own addresses goes to the
+//     note-to-self room of the address it was sent to, if that room was
+//     started from a client.
 //   - Mailing list posts (List-Id) stay in Fastmail unless bridge_list_mail.
 //   - Drafts, Trash and Spam are never bridged.
 
@@ -35,6 +38,8 @@ type route struct {
 	// replyOnlySender: BCC'd mail, or group mail sent to the sender's room.
 	replyOnlySender bool
 	fromMe          bool
+	// self: a note to self, from the user to only their own addresses.
+	self bool
 }
 
 func firstAddress(list []jmap.EmailAddress) string {
@@ -109,6 +114,9 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 		}
 	}
 	if len(others) == 0 {
+		if fromMe {
+			return c.selfRoute(ctx, e)
+		}
 		return nil, nil
 	}
 	senderOnly := func() (*route, error) {
@@ -185,6 +193,29 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 		r.newPortal = true
 	}
 	return r, nil
+}
+
+// selfRoute places mail the user sent only to their own addresses: the
+// note-to-self room of the first recipient (To, then CC) that has one. The
+// room is started like any person's (create_dm), so a self-send to an
+// address without one stays in Fastmail.
+func (c *EmailClient) selfRoute(ctx context.Context, e *jmap.Email) (*route, error) {
+	for _, list := range [][]jmap.EmailAddress{e.To, e.CC} {
+		for _, a := range list {
+			n := normalizeAddress(a.Email)
+			if n == "" {
+				continue
+			}
+			portal, err := c.existingPersonPortal(ctx, c.selfPerson(n))
+			if err != nil {
+				return nil, err
+			}
+			if portal != "" {
+				return &route{portalID: portal, kind: portalKindPerson, fromMe: true, self: true}, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 // recordRoute remembers the thread's room and a group room's people.

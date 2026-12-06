@@ -1,5 +1,8 @@
 # Unreleased
 
+* New Chat with one of your own addresses starts a note-to-self chat
+  instead of failing with "that is one of your own addresses". Mail you
+  send only to your own addresses lands there, once per note.
 * Send-from picker: `GET`/`PUT /v3/send_handle/{roomId}` and the
   `net.graysons.fastmail.handles` state event, the iMessage bridge's
   contract plus `available_patterns` for wildcard identities; group rooms

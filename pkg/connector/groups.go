@@ -72,6 +72,10 @@ func (c *EmailClient) discoverGroupRooms(ctx context.Context) error {
 	}
 	found := map[string]*foundGroup{}
 	for _, portalID := range portals {
+		if c.selfAddress(portalID) != "" {
+			// Group threads hold someone else, whose own room finds them.
+			continue
+		}
 		rows, err := c.store.addresses(ctx, portalID)
 		if err != nil {
 			return err

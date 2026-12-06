@@ -289,6 +289,10 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 	if !r.fromMe {
 		c.refreshSenderName(ctx, e)
 	}
+	if r.self && !c.claimSelfCopy(ctx, e) {
+		zerolog.Ctx(ctx).Debug().Str("email_id", e.ID).Msg("Another copy of this note to self is already bridged")
+		return
+	}
 	if !c.claimEmail(ctx, e.ID, r.portalID) {
 		zerolog.Ctx(ctx).Debug().Str("email_id", e.ID).Msg("Email is already in another room")
 		return
@@ -498,7 +502,8 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 	}
 	for _, portal := range portals {
 		pm, ok := portal.Metadata.(*PortalMetadata)
-		if !ok || portal.Receiver != c.UserLogin.ID || pm.Kind == portalKindGroup {
+		// A note-to-self room follows no card, even the user's own.
+		if !ok || portal.Receiver != c.UserLogin.ID || pm.Kind == portalKindGroup || c.selfAddress(portal.ID) != "" {
 			continue
 		}
 		cardID := pm.CardID

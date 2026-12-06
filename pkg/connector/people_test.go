@@ -151,9 +151,6 @@ func TestResolvePersonAndRecordAddresses(t *testing.T) {
 	if _, err := c.resolvePerson("not an address"); !errors.Is(err, errBadIdentifier) {
 		t.Errorf("junk: %v", err)
 	}
-	if _, err := c.resolvePerson("me@example.org"); !errors.Is(err, errOwnAddress) {
-		t.Errorf("own address: %v", err)
-	}
 
 	p, _ := c.resolvePerson("alice@example.com")
 	portalID, meta, err := c.preparePersonPortal(ctx, p)

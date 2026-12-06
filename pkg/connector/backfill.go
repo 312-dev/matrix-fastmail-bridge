@@ -5,12 +5,14 @@ package connector
 // (backward from the oldest bridged message). Each page queries the
 // conversation's addresses newest first, outside Trash and Spam, and keeps
 // only the emails that route to this room, so history lands where the same
-// mail would have landed live.
+// mail would have landed live. A note-to-self room queries only mail from
+// the user to its address.
 
 import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -63,17 +65,39 @@ func (c *EmailClient) backfillFilter(addresses []string, before, after *time.Tim
 			jmap.EmailFilter{From: a}, jmap.EmailFilter{To: a},
 			jmap.EmailFilter{CC: a}, jmap.EmailFilter{BCC: a})
 	}
+	return jmap.FilterOperator{Operator: "AND", Conditions: []any{
+		c.backfillBase(before, after),
+		jmap.FilterOperator{Operator: "OR", Conditions: any_},
+	}}
+}
+
+// selfBackfillFilter narrows a note-to-self room's history to mail sent to
+// its address from one of the user's (an identity's address, or a wildcard
+// identity's domain). Most mail to the address is from other people, so the
+// address alone would page through the whole inbox.
+func (c *EmailClient) selfBackfillFilter(address string, before, after *time.Time) any {
+	var from []any
+	for _, ident := range c.getIdentities() {
+		if a := strings.TrimPrefix(strings.ToLower(ident.Email), "*@"); a != "" {
+			from = append(from, jmap.EmailFilter{From: a})
+		}
+	}
+	return jmap.FilterOperator{Operator: "AND", Conditions: []any{
+		c.backfillBase(before, after),
+		jmap.FilterOperator{Operator: "OR", Conditions: []any{jmap.EmailFilter{To: address}, jmap.EmailFilter{CC: address}}},
+		jmap.FilterOperator{Operator: "OR", Conditions: from},
+	}}
+}
+
+// backfillBase is every history query's window, outside Trash and Spam.
+func (c *EmailClient) backfillBase(before, after *time.Time) jmap.EmailFilter {
 	var skip []string
 	for _, role := range []string{"trash", "junk"} {
 		if id := c.mailbox(role); id != "" {
 			skip = append(skip, id)
 		}
 	}
-	base := jmap.EmailFilter{InMailboxOtherThan: skip, Before: before, After: after}
-	return jmap.FilterOperator{Operator: "AND", Conditions: []any{
-		base,
-		jmap.FilterOperator{Operator: "OR", Conditions: any_},
-	}}
+	return jmap.EmailFilter{InMailboxOtherThan: skip, Before: before, After: after}
 }
 
 func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
@@ -116,6 +140,9 @@ func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMe
 		count = 50
 	}
 	query.Filter = c.backfillFilter(addresses, before, after)
+	if self := c.selfAddress(portal.ID); self != "" {
+		query.Filter = c.selfBackfillFilter(self, before, after)
+	}
 
 	var emails []*jmap.Email
 	lastSeen := ""
@@ -152,7 +179,7 @@ func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMe
 			if err != nil {
 				return nil, err
 			}
-			if r == nil || r.portalID != portal.ID || !c.claimEmail(ctx, e.ID, portal.ID) {
+			if r == nil || r.portalID != portal.ID || (r.self && !c.claimSelfCopy(ctx, e)) || !c.claimEmail(ctx, e.ID, portal.ID) {
 				continue
 			}
 			if err = c.recordRoute(ctx, e, r); err != nil {

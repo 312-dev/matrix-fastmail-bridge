@@ -490,6 +490,12 @@ func (c *EmailClient) submit(ctx context.Context, portal *bridgev2.Portal, d *jm
 		return nil, err
 	}
 	c.claimEmail(ctx, res.EmailID, portal.ID)
+	if c.selfAddress(portal.ID) != "" && d.MessageID != "" {
+		// The copy delivered back to the inbox is not bridged a second time.
+		if _, err := c.store.claimCopy(ctx, d.MessageID, res.EmailID); err != nil {
+			zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to record the note to self's copy")
+		}
+	}
 	if res.ThreadID != "" {
 		if err := c.store.putThread(ctx, res.ThreadID, portal.ID); err != nil {
 			zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to record thread")
@@ -674,6 +680,11 @@ func (c *EmailClient) composeDraft(ctx context.Context, portal *bridgev2.Portal,
 				}
 			}
 		}
+	}
+	if self := c.selfAddress(portal.ID); self != "" {
+		// A note-to-self room writes to its own address alone, which the
+		// rules above leave out as the user's.
+		to, cc = []string{self}, nil
 	}
 	if len(to) == 0 {
 		return nil, errors.New("this chat has no email address to send to")

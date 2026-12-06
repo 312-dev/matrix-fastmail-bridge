@@ -18,7 +18,9 @@ public endpoint is needed.
   Fastmail VIPs is bridged automatically, at login and whenever someone is
   added to VIPs; their own room appears once there is mail with them alone
   in it. Anyone else gets one when you start a chat with them from a
-  client (New Chat, `create_dm`, or `start-chat <address>`). Mail with nobody
+  client (New Chat, `create_dm`, or `start-chat <address>`). One of your own
+  addresses works too: it starts a note-to-self chat, which gets the mail
+  you send to that address and nobody else. Mail with nobody
   who has a room stays in Fastmail, untouched. `sync_scope: all` turns the
   automatic VIP rooms off. Group threads with anyone who has a room get
   their own group room (its built name marked as generated for clients),

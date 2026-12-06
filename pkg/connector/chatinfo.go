@@ -29,6 +29,9 @@ func (c *EmailClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) 
 // portalPerson is the person a person room is with: its card, else its
 // first address.
 func (c *EmailClient) portalPerson(ctx context.Context, portalID networkid.PortalID, meta *PortalMetadata) (*person, error) {
+	if self := c.selfAddress(portalID); self != "" {
+		return c.selfPerson(self), nil
+	}
 	if card := c.dir.card(meta.CardID); card != nil {
 		return fromCard(card), nil
 	}
@@ -80,8 +83,17 @@ func (c *EmailClient) userLocal() *bridgev2.UserLocalPortalInfo {
 	return &bridgev2.UserLocalPortalInfo{MutedUntil: ptr.Ptr(event.MutedForever)}
 }
 
+// personChatInfo describes a person room. In a note-to-self room the other
+// party is the ghost of the user's own address, which can be the very id
+// GetUserID names, so the user's entry there carries no remote id: bridgev2
+// still seats the user through double puppeting (or an invite), and the
+// ghost keeps its own entry.
 func (c *EmailClient) personChatInfo(p *person, cardID string) *bridgev2.ChatInfo {
 	ghostID := makeUserID(p.primary())
+	me := c.selfMember()
+	if c.isSelf(p) {
+		me.Sender = ""
+	}
 	info := &bridgev2.ChatInfo{
 		Type: ptr.Ptr(database.RoomTypeDM),
 		Members: &bridgev2.ChatMemberList{
@@ -89,7 +101,7 @@ func (c *EmailClient) personChatInfo(p *person, cardID string) *bridgev2.ChatInf
 			TotalMemberCount: 2,
 			OtherUserID:      ghostID,
 			MemberMap: bridgev2.ChatMemberMap{
-				c.GetUserID(): c.selfMember(),
+				me.Sender: me,
 				ghostID: {
 					EventSender: bridgev2.EventSender{Sender: ghostID},
 					Membership:  event.MembershipJoin,

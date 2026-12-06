@@ -44,6 +44,11 @@ import (
 //
 // email_thread: the room each email thread was bridged into, so later mail
 // in the thread follows it there.
+//
+// email_copy: the one email bridged for each Message-ID of a note to self.
+// Mail the user sends to their own address can be kept twice, the copy in
+// Sent and the copy delivered to the inbox; only the first copy seen is
+// bridged.
 
 const (
 	sourceCard  = "card"
@@ -79,6 +84,12 @@ func ensureSchema(ctx context.Context, db *dbutil.Database) error {
 			thread_id TEXT NOT NULL,
 			portal_id TEXT NOT NULL,
 			PRIMARY KEY (login_id, thread_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS email_copy (
+			login_id TEXT NOT NULL,
+			message_id TEXT NOT NULL,
+			email_id TEXT NOT NULL,
+			PRIMARY KEY (login_id, message_id)
 		)`,
 	} {
 		if _, err := db.Exec(ctx, q); err != nil {
@@ -246,4 +257,18 @@ func (s *store) claimEmail(ctx context.Context, emailID string, portal networkid
 	var owner string
 	err = s.db.QueryRow(ctx, `SELECT portal_id FROM email_room WHERE login_id=$1 AND email_id=$2`, s.loginID, emailID).Scan(&owner)
 	return owner == string(portal), err
+}
+
+// claimCopy records emailID as the bridged copy of the email with this
+// Message-ID unless another copy already is, and reports whether emailID
+// is (now) that copy.
+func (s *store) claimCopy(ctx context.Context, messageID, emailID string) (bool, error) {
+	_, err := s.db.Exec(ctx, `INSERT INTO email_copy (login_id, message_id, email_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		s.loginID, messageID, emailID)
+	if err != nil {
+		return false, err
+	}
+	var owner string
+	err = s.db.QueryRow(ctx, `SELECT email_id FROM email_copy WHERE login_id=$1 AND message_id=$2`, s.loginID, messageID).Scan(&owner)
+	return owner == emailID, err
 }
