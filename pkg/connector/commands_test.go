@@ -44,7 +44,7 @@ func TestSendNowAndCancelCommands(t *testing.T) {
 	_, _ = c.HandleMatrixMessage(ctx, matrixMsg(portal, "hi"))
 	c.cmdSendNow(ctx, portal)
 	_, _ = c.HandleMatrixMessage(ctx, matrixMsg(portal, "scrap this"))
-	if reply := c.cmdCancel(ctx, portal); !strings.Contains(reply, "1") {
+	if reply := c.cmdCancel(ctx, portal); reply != "" {
 		t.Errorf("cancel %q", reply)
 	}
 	if len(fm.sent) != 1 {

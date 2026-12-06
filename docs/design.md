@@ -114,19 +114,36 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    sent to the address it came from. Never one new email per chat message.
    Prior art: postmoogle maps email threads to Matrix threads (m.thread); famedly-email-bridge
    collects messages for a time window before sending one email.
-5a. **Cooldown (2026-12-05): grouping, one growing message.** The bridge holds outgoing mail
-   for a debounce window (default 60 s, a setting; reset by every new line or edit), then
-   sends one email. Seam appends new lines to the waiting message as native edits
-   (`m.replace`), so every client sees one message, "(edited)". Waiting is signalled with spec
-   features only: bridge-bot ⏳ reaction (removed on send) and a delivery receipt
-   (`delivery_receipts`). Seam additionally draws a countdown and Send now; other clients use
-   the `send-now` bridge command. Edits and deletes before the timer fires change the email.
-   Cancelling the whole pending email: delete the waiting message, Seam's countdown badge
-   "Cancel", or the `cancel` bridge command in any client (2026-12-05). After the timer
-   fires the email is handed to Fastmail and cannot be recalled; no second undo-send delay.
-   Separate messages from other clients are grouped too. Rejected: holding the homeserver's
-   acknowledgement (no spec mechanism; MSC4140 delayed events is opt-in in Synapse, unstable,
-   invisible to the bridge and to other clients).
+5a. **Cooldown (2026-12-05, controls 2026-12-06): grouping, native controls.** The bridge
+   holds outgoing mail for a debounce window (default 60 s, a setting; reset by every new
+   line or edit), then sends one email; separate messages from any client are grouped. Edits
+   and deletes before the timer fires change the email. Everything is native Matrix, so it
+   works in every client (Grayson, 2026-12-06):
+   - The bridge bot reacts to the waiting email's newest message with ⏳, 📤 (send now) and
+     ❌ (cancel); when a newer line joins, the set moves to it, so one set per waiting email.
+     A restart puts a fresh set on the newest waiting message and removes any left behind.
+   - 📤 from anyone but the bridge bot or a ghost, on any message of the waiting email,
+     sends all of it now; ❌ cancels all of it. Both are consumed: nothing reaches Fastmail.
+     On a message that is no longer waiting they are ordinary reactions (ruling 20). The
+     `send-now` and `cancel` commands do the same, and deleting a waiting message takes it
+     out of the email (the email is dropped when nothing is left).
+   - On send (timer, 📤 or command), cancel or failure the bot redacts its three reactions;
+     the user's own 📤 or ❌ stays.
+   - Cancel marks each message's status failed with the reason "Cancelled" and the bot posts
+     an `m.notice` "Cancelled. Not sent." with the text in a code block and any file names
+     listed below it.
+   - Room state `net.graysons.email.pending` (state key `""`, from the bridge bot) holds
+     `{"send_at": <ms epoch>, "events": ["$ev", ...]}` while an email waits, rewritten each
+     time the timer restarts, and `{}` after send, cancel or failure. Seam draws its
+     countdown from it.
+   - Delivery receipts (`delivery_receipts`) arrive when the email is actually sent.
+   After the timer fires the email is handed to Fastmail and cannot be recalled; no second
+   undo-send delay. Rejected: holding the homeserver's acknowledgement (no spec mechanism;
+   MSC4140 delayed events is opt-in in Synapse, unstable, invisible to the bridge and to
+   other clients); a provisioning API for send-now and cancel (client-specific, where
+   reactions and state work everywhere).
+   `pending_reaction: false` leaves out the bot's reactions; 📤 and ❌ from the user still
+   work.
 6. **Sending address (2026-12-05): the iMessage send-handle rule.** Per chat: chosen address,
    else the one they last wrote to, else the default Fastmail identity. Candidates are the
    Fastmail identities (incl. aliases). Same state event and provisioning endpoint shape as
@@ -241,7 +258,8 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    with the original text, headers and attachments. Seam may offer it as "Forward as email"
    in the message menu.
 20. **Reactions (2026-12-05): stay on the Matrix side.** The bridge ignores reactions to
-   emails; nothing is sent. (The bridge's own ⏳ from 5a is unaffected.)
+   emails; nothing is sent. (The bridge's own ⏳, 📤 and ❌ from 5a, and a user's 📤 or ❌
+   on a waiting email, are 5a's controls.)
 21. **Edits after sending (2026-12-05): refused visibly.** Room features declare sent
    messages not editable (Seam hides Edit); in other clients the edit gets bridgev2's
    standard "not delivered" error notice. Toggle `send_corrections` (send the new text as a
@@ -274,6 +292,13 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
 ## Client contract (for Seam)
 
 What a client can rely on, beyond the identifiers contract (`docs/identifiers.md`).
+
+**Capabilities (Grayson, 2026-12-06).** Every Fastmail room (person, group, note to self)
+has room state `net.graysons.email.capabilities`, state key `""`, from the bridge bot:
+`{"subject": 2, "cooldown": 2}`, each the version of a contract the room supports. `subject`
+is the `net.graysons.email.subject` key on a message (ruling 8); `cooldown` is ruling 5a's
+reactions and `net.graysons.email.pending` state. Sent when a room is created and once at
+connect for older rooms; not resent while the content is unchanged.
 
 **New Chat with any address (Grayson, 2026-12-05).** Any valid email address starts a
 Fastmail chat, VIP or not, card or not, through the standard bridgev2 provisioning API

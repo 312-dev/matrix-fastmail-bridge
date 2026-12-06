@@ -75,6 +75,8 @@ type PortalMetadata struct {
 	Published string `json:"published,omitempty"`
 	// The handles state event content last sent to the room.
 	PublishedHandles string `json:"published_handles,omitempty"`
+	// The capabilities state event content last sent to the room.
+	PublishedCapabilities string `json:"published_capabilities,omitempty"`
 }
 
 // MessageMetadata is kept on the first part of every bridged email, and on
@@ -113,7 +115,11 @@ type PendingPart struct {
 	Subject string `json:"subject,omitempty"`
 	// ReplyTo is the email a Matrix reply answers (ruling 5).
 	ReplyTo string `json:"reply_to,omitempty"`
-	// Reaction is the bot's ⏳ on the message.
+	// Reactions are the bot's ⏳, 📤 and ❌ on the message, set on the
+	// newest message of a waiting email only.
+	Reactions []id.EventID `json:"reactions,omitempty"`
+	// Reaction is a lone ⏳ recorded on rows saved before the 📤 and ❌
+	// controls; restore removes it.
 	Reaction id.EventID `json:"reaction,omitempty"`
 	Sender   id.UserID  `json:"sender"`
 	// Forward is an address (or person) the replied-to email is forwarded to.

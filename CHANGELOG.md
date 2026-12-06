@@ -1,5 +1,13 @@
 # Unreleased
 
+* A waiting email shows ⏳, 📤 and ❌ from the bridge bot on its newest
+  message, in every client: react 📤 to send it now or ❌ to cancel it.
+  A cancel marks the messages failed ("Cancelled") and the bot posts
+  "Cancelled. Not sent." with the text; the `cancel` command does the same
+  instead of replying with a count. Rooms carry `net.graysons.email.pending`
+  (when it goes out and which events it holds) and
+  `net.graysons.email.capabilities` state for clients.
+
 * An email that is only an attachment arrives as that attachment, without
   an empty text message (shown in Seam as an unknown message) or an
   `email.html` original with nothing in it.

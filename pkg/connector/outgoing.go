@@ -3,8 +3,10 @@ package connector
 // Matrix to email (rulings 5, 5a, 6, 8, 20, 21). Messages wait in a
 // per-room cooldown and go out together as one email when it ends. While
 // waiting each message has its own database row with a pending: id, so
-// edits and deletes find it, and the bridge bot's ⏳ on it. When the email
-// is sent the rows take the email's id and each message gets its success
+// edits and deletes find it. The newest waiting message carries the bridge
+// bot's ⏳, 📤 (send now) and ❌ (cancel), and the room's pending state
+// event lists the waiting messages and when they go out. When the email is
+// sent the rows take the email's id and each message gets its success
 // status, which is what bridgev2 turns into the delivery receipt.
 
 import (
@@ -39,17 +41,40 @@ var (
 var (
 	errEditAfterSend = bridgev2.WrapErrorInStatus(errors.New("this email has already been sent, so the edit was not sent")).
 				WithErrorReason(event.MessageStatusUnsupported).WithIsCertain(true).WithSendNotice(true).WithErrorAsMessage()
-	errCancelled = errors.New("cancelled, not sent")
+	// errCancelled fails a cancelled message without bridgev2's notice:
+	// the cancel posts its own, with the text that was not sent.
+	errCancelled = bridgev2.WrapErrorInStatus(errors.New("cancelled, not sent")).
+			WithStatus(event.MessageStatusFail).WithMessage("Cancelled").WithIsCertain(true).WithSendNotice(false)
+	// errControlUsed answers a 📤 or ❌ that ended a waiting email whose
+	// rows are gone (cancelled or failed), so the reaction has nothing to
+	// be stored against. Its status is success: the reaction did its job.
+	errControlUsed = bridgev2.MessageStatus{
+		Status: event.MessageStatusSuccess, IsCertain: true, Step: status.MsgStepRemote,
+		InternalError: errors.New("the reaction ended a waiting email that is no longer stored"),
+	}
 )
 
-// pendingReaction marks a message that is waiting to be sent.
-const pendingReaction = "⏳"
+// The bridge bot's reactions on a waiting email's newest message. Anyone
+// else's 📤 or ❌ on a message of a waiting email sends or cancels it.
+const (
+	pendingReaction = "⏳"
+	sendNowReaction = "📤"
+	cancelReaction  = "❌"
+)
 
-// outbox is the Matrix side of sending: the ⏳ reaction, message statuses,
-// media downloads and the bridge bot's state events and pins.
+var waitingReactions = []string{pendingReaction, sendNowReaction, cancelReaction}
+
+// pendingStateType tells clients a room has an email waiting:
+// {"send_at": <ms>, "events": [...]}, or {} when nothing waits.
+var pendingStateType = event.Type{Type: "net.graysons.email.pending", Class: event.StateEventType}
+
+// outbox is the Matrix side of sending: the bot's reactions and notices,
+// message statuses, media downloads and the bridge bot's state events and
+// pins.
 type outbox interface {
-	react(ctx context.Context, roomID id.RoomID, target id.EventID) id.EventID
+	react(ctx context.Context, roomID id.RoomID, target id.EventID, key string) id.EventID
 	unreact(ctx context.Context, roomID id.RoomID, reaction id.EventID)
+	notice(ctx context.Context, roomID id.RoomID, content *event.MessageEventContent) error
 	status(ctx context.Context, roomID id.RoomID, row *database.Message, err error)
 	download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error)
 	state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error
@@ -61,12 +86,12 @@ type outbox interface {
 
 type bridgeOutbox struct{ br func() *bridgev2.Bridge }
 
-func (o bridgeOutbox) react(ctx context.Context, roomID id.RoomID, target id.EventID) id.EventID {
+func (o bridgeOutbox) react(ctx context.Context, roomID id.RoomID, target id.EventID, key string) id.EventID {
 	resp, err := o.br().Bot.SendMessage(ctx, roomID, event.EventReaction, &event.Content{
-		Parsed: &event.ReactionEventContent{RelatesTo: event.RelatesTo{Type: event.RelAnnotation, EventID: target, Key: pendingReaction}},
+		Parsed: &event.ReactionEventContent{RelatesTo: event.RelatesTo{Type: event.RelAnnotation, EventID: target, Key: key}},
 	}, nil)
 	if err != nil {
-		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to add the pending reaction")
+		zerolog.Ctx(ctx).Warn().Err(err).Str("key", key).Msg("Failed to add a waiting-message reaction")
 		return ""
 	}
 	return resp.EventID
@@ -80,8 +105,14 @@ func (o bridgeOutbox) unreact(ctx context.Context, roomID id.RoomID, reaction id
 		Parsed: &event.RedactionEventContent{Redacts: reaction},
 	}, nil)
 	if err != nil {
-		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to remove the pending reaction")
+		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to remove a waiting-message reaction")
 	}
+}
+
+// notice posts an m.notice from the bridge bot.
+func (o bridgeOutbox) notice(ctx context.Context, roomID id.RoomID, content *event.MessageEventContent) error {
+	_, err := o.br().Bot.SendMessage(ctx, roomID, event.EventMessage, &event.Content{Parsed: content}, nil)
+	return err
 }
 
 func (o bridgeOutbox) status(ctx context.Context, roomID id.RoomID, row *database.Message, err error) {
@@ -133,6 +164,9 @@ type pendingQueue struct {
 	batches map[networkid.PortalKey]*pendingBatch
 	delay   func() time.Duration
 	ctx     context.Context
+	// stateLock keeps pending state events in order, so the last one a
+	// room gets describes its queue as it is.
+	stateLock sync.Mutex
 }
 
 type pendingBatch struct {
@@ -140,6 +174,10 @@ type pendingBatch struct {
 	rows   []*database.Message
 	timer  *time.Timer
 	gen    int
+	sendAt time.Time
+	// marked is the row carrying the bot's ⏳, 📤 and ❌: the newest, so a
+	// waiting email has one set.
+	marked *database.Message
 }
 
 func newPendingQueue(c *EmailClient) *pendingQueue {
@@ -158,6 +196,54 @@ func pendingOf(row *database.Message) *PendingPart {
 	return nil
 }
 
+// takeReactions empties a waiting message's record of the bot's reactions
+// and returns what it held, for unmark.
+func takeReactions(p *PendingPart) []id.EventID {
+	if p == nil {
+		return nil
+	}
+	ids := p.Reactions
+	if p.Reaction != "" {
+		ids = append(ids, p.Reaction)
+	}
+	p.Reactions, p.Reaction = nil, ""
+	return ids
+}
+
+// markWaiting puts the bot's ⏳, 📤 and ❌ on a waiting message, when
+// pending_reaction is on.
+func (c *EmailClient) markWaiting(ctx context.Context, roomID id.RoomID, target id.EventID) []id.EventID {
+	if !c.Main.Config.PendingReaction {
+		return nil
+	}
+	var ids []id.EventID
+	for _, key := range waitingReactions {
+		if r := c.out.react(ctx, roomID, target, key); r != "" {
+			ids = append(ids, r)
+		}
+	}
+	return ids
+}
+
+// unmark redacts the bot's reactions. Users' own reactions are left alone.
+func (c *EmailClient) unmark(ctx context.Context, roomID id.RoomID, ids []id.EventID) {
+	for _, r := range ids {
+		c.out.unreact(ctx, roomID, r)
+	}
+}
+
+// saveRow writes a waiting row back after its reactions changed. Called
+// with the lock held and the row's batch still queued, so it cannot
+// overwrite the row of an email being sent.
+func (q *pendingQueue) saveRow(ctx context.Context, row *database.Message) {
+	if row.RowID == 0 || q.c.Main.Bridge == nil || q.c.Main.Bridge.DB == nil {
+		return
+	}
+	if err := q.c.Main.Bridge.DB.Message.Update(ctx, row); err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to save waiting message")
+	}
+}
+
 // arm restarts the batch's cooldown. Called with the lock held.
 func (q *pendingQueue) arm(key networkid.PortalKey, b *pendingBatch) {
 	if b.timer != nil {
@@ -165,19 +251,34 @@ func (q *pendingQueue) arm(key networkid.PortalKey, b *pendingBatch) {
 	}
 	b.gen++
 	gen := b.gen
-	b.timer = time.AfterFunc(q.delay(), func() { q.fire(key, gen) })
+	d := q.delay()
+	b.sendAt = time.Now().Add(d)
+	b.timer = time.AfterFunc(d, func() { q.fire(key, gen) })
 }
 
-func (q *pendingQueue) add(portal *bridgev2.Portal, row *database.Message) {
+// add queues a waiting message and restarts the room's cooldown. A row that
+// already carries the bot's reactions becomes the batch's marked row, and
+// the set on the previous one is removed.
+func (q *pendingQueue) add(ctx context.Context, portal *bridgev2.Portal, row *database.Message) {
 	q.lock.Lock()
-	defer q.lock.Unlock()
 	b := q.batches[portal.PortalKey]
 	if b == nil {
 		b = &pendingBatch{portal: portal}
 		q.batches[portal.PortalKey] = b
 	}
 	b.rows = append(b.rows, row)
+	var stale []id.EventID
+	if p := pendingOf(row); p != nil && len(p.Reactions) > 0 {
+		if prev := b.marked; prev != nil && prev != row {
+			stale = takeReactions(pendingOf(prev))
+			q.saveRow(ctx, prev)
+		}
+		b.marked = row
+	}
 	q.arm(portal.PortalKey, b)
+	q.lock.Unlock()
+	q.c.unmark(ctx, portal.MXID, stale)
+	q.publish(ctx, portal)
 }
 
 // take removes a room's batch so exactly one caller sends or cancels it.
@@ -201,7 +302,15 @@ func (q *pendingQueue) fire(key networkid.PortalKey, gen int) {
 	}
 }
 
-// sendNow ends a room's cooldown at once (the send-now command).
+// waitingIn finds the room whose waiting email holds an event.
+func (q *pendingQueue) waitingIn(mxid id.EventID) (networkid.PortalKey, bool) {
+	q.lock.Lock()
+	defer q.lock.Unlock()
+	key, b, _ := q.find(mxid)
+	return key, b != nil
+}
+
+// sendNow ends a room's cooldown at once (📤 or the send-now command).
 func (q *pendingQueue) sendNow(ctx context.Context, key networkid.PortalKey) bool {
 	b := q.take(key, -1)
 	if b == nil {
@@ -211,17 +320,63 @@ func (q *pendingQueue) sendNow(ctx context.Context, key networkid.PortalKey) boo
 	return true
 }
 
-// cancel drops a room's waiting email (the cancel command) and returns how
-// many messages it held.
+// cancel drops a room's waiting email (❌ or the cancel command), says so
+// in the room and returns how many messages it held.
 func (q *pendingQueue) cancel(ctx context.Context, key networkid.PortalKey) int {
 	b := q.take(key, -1)
 	if b == nil {
 		return 0
 	}
+	var parts []*PendingPart
 	for _, row := range b.rows {
+		if p := pendingOf(row); p != nil {
+			parts = append(parts, p)
+		}
 		q.c.dropPending(ctx, b.portal, row, errCancelled)
 	}
+	if err := q.c.out.notice(ctx, b.portal.MXID, cancelledNotice(parts)); err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to post the cancelled notice")
+	}
+	q.publish(ctx, b.portal)
 	return len(b.rows)
+}
+
+// cancelledNotice is the bot's m.notice for a cancelled email: its text in
+// a code block and the names of its files below.
+func cancelledNotice(parts []*PendingPart) *event.MessageEventContent {
+	var lines, files []string
+	for _, p := range parts {
+		if p.FileURL != "" && p.FileName != "" {
+			files = append(files, p.FileName)
+		}
+		if p.Text == "" {
+			continue
+		}
+		if p.MsgType == event.MsgEmote {
+			lines = append(lines, "* "+p.Text)
+		} else {
+			lines = append(lines, p.Text)
+		}
+	}
+	text := strings.Join(lines, "\n")
+	body, htm := "Cancelled. Not sent.", "<p>Cancelled. Not sent.</p>"
+	if text != "" {
+		fence := "```"
+		for strings.Contains(text, fence) {
+			fence += "`"
+		}
+		body += "\n" + fence + "\n" + text + "\n" + fence
+		htm += "<pre><code>" + html.EscapeString(text) + "</code></pre>"
+	}
+	if len(files) > 0 {
+		htm += "<ul>"
+		for _, f := range files {
+			body += "\n- " + f
+			htm += "<li>" + html.EscapeString(f) + "</li>"
+		}
+		htm += "</ul>"
+	}
+	return &event.MessageEventContent{MsgType: event.MsgNotice, Body: body, Format: event.FormatHTML, FormattedBody: htm}
 }
 
 func (q *pendingQueue) find(mxid id.EventID) (networkid.PortalKey, *pendingBatch, int) {
@@ -236,21 +391,29 @@ func (q *pendingQueue) find(mxid id.EventID) (networkid.PortalKey, *pendingBatch
 }
 
 // update replaces a waiting message's content after an edit and restarts
-// the cooldown. False means the message is no longer waiting.
-func (q *pendingQueue) update(mxid id.EventID, part *PendingPart) bool {
+// the cooldown. The new part keeps the queued row's record of the bot's
+// reactions. False means the message is no longer waiting.
+func (q *pendingQueue) update(ctx context.Context, portal *bridgev2.Portal, mxid id.EventID, part *PendingPart) bool {
 	q.lock.Lock()
-	defer q.lock.Unlock()
 	key, b, i := q.find(mxid)
 	if b == nil {
+		q.lock.Unlock()
 		return false
 	}
-	b.rows[i].Metadata.(*MessageMetadata).Pending = part
+	meta := b.rows[i].Metadata.(*MessageMetadata)
+	if meta.Pending != nil {
+		part.Reactions, part.Reaction = meta.Pending.Reactions, meta.Pending.Reaction
+	}
+	meta.Pending = part
 	q.arm(key, b)
+	q.lock.Unlock()
+	q.publish(ctx, portal)
 	return true
 }
 
 // remove takes a deleted message out of its waiting email; the email is
-// dropped when nothing is left in it.
+// dropped when nothing is left in it. When the message carried the bot's
+// reactions, the newest one left gets them.
 func (q *pendingQueue) remove(ctx context.Context, mxid id.EventID) bool {
 	q.lock.Lock()
 	key, b, i := q.find(mxid)
@@ -260,6 +423,14 @@ func (q *pendingQueue) remove(ctx context.Context, mxid id.EventID) bool {
 	}
 	row := b.rows[i]
 	b.rows = append(b.rows[:i], b.rows[i+1:]...)
+	stale := takeReactions(pendingOf(row))
+	var newest *database.Message
+	if b.marked == row {
+		b.marked = nil
+		if len(b.rows) > 0 {
+			newest = b.rows[len(b.rows)-1]
+		}
+	}
 	if len(b.rows) == 0 {
 		b.timer.Stop()
 		delete(q.batches, key)
@@ -267,10 +438,61 @@ func (q *pendingQueue) remove(ctx context.Context, mxid id.EventID) bool {
 		q.arm(key, b)
 	}
 	q.lock.Unlock()
-	if p := pendingOf(row); p != nil {
-		q.c.out.unreact(ctx, b.portal.MXID, p.Reaction)
+	q.c.unmark(ctx, b.portal.MXID, stale)
+	if newest != nil {
+		q.remark(ctx, key, b, newest)
 	}
+	q.publish(ctx, b.portal)
 	return true
+}
+
+// remark gives the bot's reactions to a batch's newest row after the
+// marked row was deleted. The set is removed again if the batch was sent,
+// cancelled or grew in the meantime.
+func (q *pendingQueue) remark(ctx context.Context, key networkid.PortalKey, b *pendingBatch, row *database.Message) {
+	ids := q.c.markWaiting(ctx, b.portal.MXID, row.MXID)
+	if len(ids) == 0 {
+		return
+	}
+	q.lock.Lock()
+	if q.batches[key] == b && b.marked == nil && b.rows[len(b.rows)-1] == row {
+		if p := pendingOf(row); p != nil {
+			p.Reactions = ids
+			b.marked = row
+			ids = nil
+			q.saveRow(ctx, row)
+		}
+	}
+	q.lock.Unlock()
+	q.c.unmark(ctx, b.portal.MXID, ids)
+}
+
+// publish writes a room's pending state event: when its waiting email goes
+// out and which events it holds, or {} when nothing is waiting.
+func (q *pendingQueue) publish(ctx context.Context, portal *bridgev2.Portal) {
+	if portal == nil || portal.MXID == "" {
+		return
+	}
+	q.stateLock.Lock()
+	defer q.stateLock.Unlock()
+	content := json.RawMessage(`{}`)
+	q.lock.Lock()
+	if b := q.batches[portal.PortalKey]; b != nil {
+		view := pendingStateView{SendAt: b.sendAt.UnixMilli(), Events: make([]id.EventID, 0, len(b.rows))}
+		for _, row := range b.rows {
+			view.Events = append(view.Events, row.MXID)
+		}
+		content, _ = json.Marshal(view)
+	}
+	q.lock.Unlock()
+	if err := q.c.out.state(ctx, portal.MXID, pendingStateType, content); err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to publish the room's pending state")
+	}
+}
+
+type pendingStateView struct {
+	SendAt int64        `json:"send_at"`
+	Events []id.EventID `json:"events"`
 }
 
 func (q *pendingQueue) stopTimers() {
@@ -285,7 +507,9 @@ func (q *pendingQueue) stopTimers() {
 }
 
 // restore picks waiting messages back up after a restart; their cooldown
-// starts again.
+// starts again. The bot's reactions recorded on them are removed and a new
+// set goes on each room's newest waiting message, so a set left half moved
+// by the restart does not stay behind.
 func (q *pendingQueue) restore(ctx context.Context) {
 	q.ctx = ctx
 	br := q.c.Main.Bridge
@@ -308,16 +532,42 @@ func (q *pendingQueue) restore(ctx context.Context) {
 		}
 	}
 	_ = rows.Close()
+	type roomRows struct {
+		portal *bridgev2.Portal
+		rows   []*database.Message
+	}
+	var order []networkid.PortalKey
+	byRoom := map[networkid.PortalKey]*roomRows{}
 	for _, rowID := range rowIDs {
 		msg, err := br.DB.Message.GetByRowID(ctx, rowID)
 		if err != nil || msg == nil || pendingOf(msg) == nil {
 			continue
 		}
-		portal, err := br.GetExistingPortalByKey(ctx, msg.Room)
-		if err != nil || portal == nil || portal.MXID == "" {
-			continue
+		room := byRoom[msg.Room]
+		if room == nil {
+			portal := q.c.existingPortal(ctx, msg.Room)
+			if portal == nil || portal.MXID == "" {
+				continue
+			}
+			room = &roomRows{portal: portal}
+			byRoom[msg.Room] = room
+			order = append(order, msg.Room)
 		}
-		q.add(portal, msg)
+		room.rows = append(room.rows, msg)
+	}
+	for _, key := range order {
+		room := byRoom[key]
+		for _, row := range room.rows {
+			q.c.unmark(ctx, room.portal.MXID, takeReactions(pendingOf(row)))
+		}
+		newest := room.rows[len(room.rows)-1]
+		pendingOf(newest).Reactions = q.c.markWaiting(ctx, room.portal.MXID, newest.MXID)
+		for _, row := range room.rows {
+			if err := br.DB.Message.Update(ctx, row); err != nil {
+				log.Warn().Err(err).Msg("Failed to save restored waiting message")
+			}
+			q.add(ctx, room.portal, row)
+		}
 	}
 	if len(rowIDs) > 0 {
 		log.Info().Int("count", len(rowIDs)).Msg("Restored waiting messages")
@@ -379,17 +629,19 @@ func (c *EmailClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Mat
 	if err := db.Insert(ctx, row); err != nil {
 		return nil, fmt.Errorf("failed to save waiting message: %w", err)
 	}
-	if c.Main.Config.PendingReaction {
-		part.Reaction = c.out.react(ctx, msg.Portal.MXID, msg.Event.ID)
+	// The reactions go on before the row is queued, so a send that ends
+	// the cooldown at once still finds them to remove.
+	if part.Reactions = c.markWaiting(ctx, msg.Portal.MXID, msg.Event.ID); len(part.Reactions) > 0 {
 		if err := db.Update(ctx, row); err != nil {
-			zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to save pending reaction id")
+			zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to save the waiting message's reaction ids")
 		}
 	}
-	c.pending.add(msg.Portal, row)
+	c.pending.add(ctx, msg.Portal, row)
 	return &bridgev2.MatrixMessageResponse{DB: row, Pending: true}, nil
 }
 
-// sendBatch sends a room's waiting messages and reports the outcome on each.
+// sendBatch sends a room's waiting messages, reports the outcome on each
+// and clears the room's pending state.
 func (c *EmailClient) sendBatch(ctx context.Context, portal *bridgev2.Portal, rows []*database.Message) {
 	if err := c.sendRows(ctx, portal, rows); err != nil {
 		zerolog.Ctx(ctx).Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to send email")
@@ -397,13 +649,12 @@ func (c *EmailClient) sendBatch(ctx context.Context, portal *bridgev2.Portal, ro
 			c.dropPending(ctx, portal, row, err)
 		}
 	}
+	c.pending.publish(ctx, portal)
 }
 
 // dropPending ends a waiting message without sending it.
 func (c *EmailClient) dropPending(ctx context.Context, portal *bridgev2.Portal, row *database.Message, reason error) {
-	if p := pendingOf(row); p != nil {
-		c.out.unreact(ctx, portal.MXID, p.Reaction)
-	}
+	c.unmark(ctx, portal.MXID, takeReactions(pendingOf(row)))
 	c.out.status(ctx, portal.MXID, row, reason)
 	if row.RowID != 0 {
 		if err := c.Main.Bridge.DB.Message.Delete(ctx, row.RowID); err != nil {
@@ -470,9 +721,7 @@ func (c *EmailClient) sendRows(ctx context.Context, portal *bridgev2.Portal, row
 		}
 		meta := *sent
 		row.Metadata = &meta
-		if p != nil {
-			c.out.unreact(ctx, portal.MXID, p.Reaction)
-		}
+		c.unmark(ctx, portal.MXID, takeReactions(p))
 		if row.RowID != 0 {
 			if err := c.Main.Bridge.DB.Message.Update(ctx, row); err != nil {
 				zerolog.Ctx(ctx).Err(err).Msg("Failed to update sent message")
@@ -767,7 +1016,7 @@ func (c *EmailClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.Matrix
 		if np.FileURL != "" && np.Text == np.FileName {
 			np.Text, np.HTML = "", ""
 		}
-		if c.pending.update(msg.EditTarget.MXID, &np) {
+		if c.pending.update(ctx, msg.Portal, msg.EditTarget.MXID, &np) {
 			meta.Pending = &np
 			return nil
 		}
@@ -826,12 +1075,36 @@ func (c *EmailClient) trashEmail(ctx context.Context, emailID string) error {
 }
 
 // Reactions stay on the Matrix side (ruling 20): accepted, nothing sent.
+// The one exception is 📤 or ❌ on a message of a waiting email (ruling 5a),
+// which sends or cancels that email. bridgev2 drops events from the bridge
+// bot and ghosts before they reach here, so the bot's own 📤 and ❌ do not
+// count.
 func (c *EmailClient) PreHandleMatrixReaction(ctx context.Context, msg *bridgev2.MatrixReaction) (bridgev2.MatrixReactionPreResponse, error) {
 	return bridgev2.MatrixReactionPreResponse{SenderID: c.GetUserID(), Emoji: msg.Content.RelatesTo.Key}, nil
 }
 
 func (c *EmailClient) HandleMatrixReaction(ctx context.Context, msg *bridgev2.MatrixReaction) (*database.Reaction, error) {
-	return &database.Reaction{}, nil
+	target := msg.Content.RelatesTo.EventID
+	key := strings.TrimSuffix(msg.Content.RelatesTo.Key, "\ufe0f")
+	if key != sendNowReaction && key != cancelReaction {
+		return &database.Reaction{}, nil
+	}
+	room, ok := c.pending.waitingIn(target)
+	if !ok {
+		return &database.Reaction{}, nil
+	}
+	if key == sendNowReaction {
+		c.pending.sendNow(ctx, room)
+	} else {
+		c.pending.cancel(ctx, room)
+	}
+	// bridgev2 stores the reaction against the row it loaded, which a sent
+	// email has renamed and a cancelled or failed one has deleted.
+	row, err := c.Main.Bridge.DB.Message.GetPartByMXID(ctx, target)
+	if err != nil || row == nil || isPendingMessageID(row.ID) {
+		return nil, errControlUsed
+	}
+	return &database.Reaction{MessageID: row.ID, MessagePartID: row.PartID}, nil
 }
 
 func (c *EmailClient) HandleMatrixReactionRemove(ctx context.Context, msg *bridgev2.MatrixReactionRemove) error {

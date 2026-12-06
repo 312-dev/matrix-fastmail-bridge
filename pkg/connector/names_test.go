@@ -44,7 +44,7 @@ func TestGeneratedNameMarkerBackfilledOnStart(t *testing.T) {
 	if err := c.Main.Bridge.DB.Portal.Insert(ctx, group.Portal); err != nil {
 		t.Fatal(err)
 	}
-	c.markGeneratedNames(ctx)
+	c.sweepRoomState(ctx)
 	var got []string
 	for _, s := range out.stateLog {
 		if strings.Contains(s, "dev.macoun.group_name") {

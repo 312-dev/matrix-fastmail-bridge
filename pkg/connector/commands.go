@@ -62,7 +62,11 @@ func (ec *EmailConnector) registerCommands() {
 		portalCmd("send-now", "", "Send the waiting email now instead of at the end of its cooldown.",
 			func(ce *commands.Event, c *EmailClient) { ce.Reply(c.cmdSendNow(ce.Ctx, ce.Portal)) }),
 		portalCmd("cancel", "", "Drop the waiting email without sending it.",
-			func(ce *commands.Event, c *EmailClient) { ce.Reply(c.cmdCancel(ce.Ctx, ce.Portal)) }),
+			func(ce *commands.Event, c *EmailClient) {
+				if reply := c.cmdCancel(ce.Ctx, ce.Portal); reply != "" {
+					ce.Reply(reply)
+				}
+			}),
 		portalCmd("subject", "[text]", "Start a new email thread with this subject on the next message. Without text, clears it.",
 			func(ce *commands.Event, c *EmailClient) { ce.Reply(c.cmdSubject(ce.Ctx, ce.Portal, ce.RawArgs)) }),
 		portalCmd("send-from", "[address]", "Choose which of your addresses this chat sends from. Without an address, lists them.",
@@ -94,12 +98,13 @@ func (c *EmailClient) cmdSendNow(ctx context.Context, portal *bridgev2.Portal) s
 	return "Sent."
 }
 
+// cmdCancel replies only when nothing was waiting: a cancel posts its own
+// "Cancelled. Not sent." notice with the text.
 func (c *EmailClient) cmdCancel(ctx context.Context, portal *bridgev2.Portal) string {
-	n := c.pending.cancel(ctx, portal.PortalKey)
-	if n == 0 {
+	if c.pending.cancel(ctx, portal.PortalKey) == 0 {
 		return "Nothing is waiting to be sent."
 	}
-	return fmt.Sprintf("Cancelled; %d message(s) were not sent.", n)
+	return ""
 }
 
 func (c *EmailClient) savePortal(ctx context.Context, portal *bridgev2.Portal) {

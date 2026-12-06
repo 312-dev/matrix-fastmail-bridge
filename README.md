@@ -45,7 +45,9 @@ public endpoint is needed.
 - **Sending.** A message continues the latest email thread with that
   person; a Matrix reply answers that specific email. Messages wait for a
   cooldown (`send_delay_seconds`, 60 by default) and go out together as one
-  email; the bridge bot's ⏳ marks them until then, and the delivery receipt
+  email. Until then the bridge bot reacts to the newest waiting message with
+  ⏳, 📤 and ❌: react 📤 yourself to send it now, ❌ to cancel it (the bot
+  answers "Cancelled. Not sent." with the text). The delivery receipt
   arrives when the email is actually sent. Edits and deletes during the
   cooldown change the email. After sending, edits are refused with an error
   notice (or sent as a "Correction:" reply with `send_corrections: true`).

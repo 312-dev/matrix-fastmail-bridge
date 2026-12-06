@@ -3,7 +3,9 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +25,10 @@ type fakeOutbox struct {
 	roomNames map[string]string
 	mu        sync.Mutex
 	reactions map[id.EventID]id.EventID // reaction -> target
-	statuses  map[id.EventID]string     // event -> "ok" or the error
+	keys      map[id.EventID]string     // reaction -> its key
+	redacted  []id.EventID
+	statuses  map[id.EventID]string // event -> "ok", "FAIL_PERMANENT Cancelled" or the error
+	notices   []*event.MessageEventContent
 	files     map[id.ContentURIString][]byte
 	states    []string
 	stateLog  []string // "room type content"
@@ -36,28 +41,71 @@ type fakeOutbox struct {
 }
 
 func newFakeOutbox() *fakeOutbox {
-	return &fakeOutbox{reactions: map[id.EventID]id.EventID{}, statuses: map[id.EventID]string{}, files: map[id.ContentURIString][]byte{}}
+	return &fakeOutbox{reactions: map[id.EventID]id.EventID{}, keys: map[id.EventID]string{}, statuses: map[id.EventID]string{}, files: map[id.ContentURIString][]byte{}}
 }
 
-func (f *fakeOutbox) react(ctx context.Context, roomID id.RoomID, target id.EventID) id.EventID {
+func (f *fakeOutbox) react(ctx context.Context, roomID id.RoomID, target id.EventID, key string) id.EventID {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.n++
-	r := id.EventID("$react" + string(rune('a'+f.n)))
+	r := id.EventID(fmt.Sprintf("$react%d", f.n))
 	f.reactions[r] = target
+	f.keys[r] = key
 	return r
 }
 
 func (f *fakeOutbox) unreact(ctx context.Context, roomID id.RoomID, reaction id.EventID) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if reaction != "" {
+		f.redacted = append(f.redacted, reaction)
+	}
 	delete(f.reactions, reaction)
+	delete(f.keys, reaction)
+}
+
+func (f *fakeOutbox) notice(ctx context.Context, roomID id.RoomID, content *event.MessageEventContent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notices = append(f.notices, content)
+	return nil
+}
+
+// reactionsOn lists the bot's reaction keys on an event, sorted.
+func (f *fakeOutbox) reactionsOn(target id.EventID) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var keys []string
+	for r, t := range f.reactions {
+		if t == target {
+			keys = append(keys, f.keys[r])
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// statesOf lists the contents of one state event type sent to a room.
+func (f *fakeOutbox) statesOf(roomID id.RoomID, evtType string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	prefix := string(roomID) + " " + evtType + " "
+	for _, s := range f.stateLog {
+		if strings.HasPrefix(s, prefix) {
+			out = append(out, strings.TrimPrefix(s, prefix))
+		}
+	}
+	return out
 }
 
 func (f *fakeOutbox) status(ctx context.Context, roomID id.RoomID, row *database.Message, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err != nil {
+	var ms bridgev2.MessageStatus
+	if errors.As(err, &ms) {
+		f.statuses[row.MXID] = string(ms.Status) + " " + ms.Message
+	} else if err != nil {
 		f.statuses[row.MXID] = err.Error()
 	} else {
 		f.statuses[row.MXID] = "ok"
@@ -132,7 +180,7 @@ func outgoingFixture(t *testing.T) (*EmailClient, *fakeMail, *fakeOutbox, *bridg
 	if err = db.Upgrade(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c.Main.Bridge = &bridgev2.Bridge{DB: db}
+	c.Main.Bridge = &bridgev2.Bridge{ID: "fastmail", DB: db}
 	out := newFakeOutbox()
 	c.out = out
 	// The test bridge has a database but no ghost machinery.
@@ -187,8 +235,9 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// Ruling 5a: lines typed within the window become one email; the ⏳ goes
-// and every message gets its delivery status only when it is sent.
+// Ruling 5a: lines typed within the window become one email; the bot's
+// reactions go and every message gets its delivery status only when it is
+// sent.
 func TestCooldownGroupsMessages(t *testing.T) {
 	ctx := context.Background()
 	c, fm, out, portal := outgoingFixture(t)
@@ -203,7 +252,7 @@ func TestCooldownGroupsMessages(t *testing.T) {
 			t.Fatalf("not held: %+v", resp)
 		}
 	}
-	if out.pendingReactions() != 2 || out.get(m1.Event.ID) != "" {
+	if out.pendingReactions() != 3 || out.get(m1.Event.ID) != "" {
 		t.Fatalf("while waiting: reactions %d status %q", out.pendingReactions(), out.get(m1.Event.ID))
 	}
 	waitFor(t, "send", func() bool { return out.get(m2.Event.ID) != "" })

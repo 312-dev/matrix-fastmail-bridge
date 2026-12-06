@@ -25,8 +25,9 @@ backfill:
 # join it, reset by each of them. 0 sends every message as its own email at
 # once.
 send_delay_seconds: 60
-# While an email is held, the bridge bot reacts to its messages with ⏳ and
-# removes the reaction when it is sent.
+# While an email is held, the bridge bot reacts to its newest message with
+# ⏳, 📤 (send now) and ❌ (cancel), and removes them when it is sent or
+# cancelled. Off leaves the reactions out; your own 📤 and ❌ still work.
 pending_reaction: true
 
 # Incoming email bodies: remove quoted history and signatures (with legal

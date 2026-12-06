@@ -38,11 +38,14 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   pages through the backfill queue with a JMAP anchor cursor, `max_age`,
   Trash and Spam skipped, only mail that routes to the room).
 
-- Step 5, outgoing: `outgoing.go` (per-room cooldown queue with ⏳, rows
-  under `pending:` ids so edits and deletes change the waiting email,
-  restored after a restart; threading per ruling 5; send-from per ruling 6;
+- Step 5, outgoing: `outgoing.go` (per-room cooldown queue; the bot's ⏳,
+  📤 and ❌ on the newest waiting message, a user's 📤 or ❌ sending or
+  cancelling it, the cancelled notice and `net.graysons.email.pending`
+  state, tested in `controls_test.go`; rows under `pending:` ids so edits
+  and deletes change the waiting email, restored after a restart with a
+  fresh set of reactions; threading per ruling 5; send-from per ruling 6;
   attachments; edits after send refused or sent as corrections; deletes move
-  sent mail to Trash; reactions accepted and dropped), `commands.go`
+  sent mail to Trash; other reactions accepted and dropped), `commands.go`
   (`send-now`, `cancel`, `subject`, `send-from`, `forward`).
 - Deployable: `./build.sh` builds; `-e` writes the config and `-g` the
   registration (checked by hand: appservice id `fastmail`, bot
@@ -72,8 +75,9 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   indexLocked), which caused empty group rooms and ghost names flipping
   between two cards; VIP rooms wait for mail of their own; pictures only in
   the stripped quote are not bridged (`mailbody` `Body.CIDs`); group rooms
-  carry `dev.macoun.group_name` `{"generated": true}` (`names.go`), sent to
-  existing rooms at connect. The attached original goes before the text,
+  carry `dev.macoun.group_name` `{"generated": true}` and every room
+  `net.graysons.email.capabilities` (`names.go`), both sent to existing
+  rooms at connect. The attached original goes before the text,
   and is left out when it shows nothing (`mailbody.HasContent`); an email
   with no text but attachments sends no empty text event;
   `clean-empty-rooms` (`cleanup.go`) removes rooms with no non-state event
@@ -117,6 +121,13 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   `m.room.pinned_events`, which bridgev2 normally grants it).
 
 ## Known limits
+
+- A 📤 or ❌ whose email ends up cancelled or failed has no message row to
+  be stored against, so the connector answers it with a success status as
+  an error and bridgev2 logs "Failed to handle Matrix reaction" for it.
+- A crash between sending an email and writing `{}` to
+  `net.graysons.email.pending` leaves the old content in the room until
+  the room's next waiting email.
 
 - Room features cannot say "editable only while waiting": with a cooldown,
   edits are declared partial and an edit to a sent email is refused with an

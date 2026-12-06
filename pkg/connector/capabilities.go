@@ -60,8 +60,8 @@ var allFormatting = event.FormattingFeatureMap{
 // changes the waiting email) or when send_corrections turns them into a
 // "Correction:" reply. Edits to sent mail are otherwise refused by
 // HandleMatrixEdit with an error notice. Room features cannot say "editable
-// only while waiting"; a client tells waiting from sent by the bot's ⏳
-// reaction and the delivery receipt.
+// only while waiting"; a client tells waiting from sent by the room's
+// net.graysons.email.pending state event and the delivery receipt.
 func (ec *EmailConnector) roomFeatures() *event.RoomFeatures {
 	edit := event.CapLevelRejected
 	if ec.Config.SendDelaySeconds > 0 || ec.Config.SendCorrections {

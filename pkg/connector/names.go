@@ -34,13 +34,41 @@ var generatedNameStateType = event.Type{Type: "dev.macoun.group_name", Class: ev
 
 var generatedNameContent = json.RawMessage(`{"generated":true}`)
 
+// capabilitiesStateType tells clients which of the bridge's email features
+// a room supports, each with the version of its contract: the subject key
+// on a message (ruling 8) and the cooldown's controls and pending state
+// event (ruling 5a). Every Fastmail room has the same content.
+var capabilitiesStateType = event.Type{Type: "net.graysons.email.capabilities", Class: event.StateEventType}
+
+var capabilitiesContent = json.RawMessage(`{"subject":2,"cooldown":2}`)
+
 // publishRoomState sends the room state a portal carries besides what
 // bridgev2 sends: its identifiers (publishIdentifiers), its send handles
-// (publishHandles) and, for a group, the generated-name marker. It runs after a room's events are handled.
+// (publishHandles), its capabilities and, for a group, the generated-name
+// marker. It runs after a room's events are handled.
 func (c *EmailClient) publishRoomState(ctx context.Context, portal *bridgev2.Portal) {
 	c.publishIdentifiers(ctx, portal)
 	c.publishHandles(ctx, portal)
+	c.publishCapabilities(ctx, portal)
 	c.markGeneratedName(ctx, portal)
+}
+
+// publishCapabilities sends the capabilities state event unless the room
+// already has this content.
+func (c *EmailClient) publishCapabilities(ctx context.Context, portal *bridgev2.Portal) {
+	if portal == nil || portal.MXID == "" {
+		return
+	}
+	pm, ok := portal.Metadata.(*PortalMetadata)
+	if !ok || pm.PublishedCapabilities == string(capabilitiesContent) {
+		return
+	}
+	if err := c.out.state(ctx, portal.MXID, capabilitiesStateType, capabilitiesContent); err != nil {
+		c.UserLogin.Log.Warn().Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to publish the room's capabilities")
+		return
+	}
+	pm.PublishedCapabilities = string(capabilitiesContent)
+	c.savePortal(ctx, portal)
 }
 
 // markGeneratedName sends the generated-name marker to a group room once.
@@ -61,25 +89,29 @@ func (c *EmailClient) markGeneratedName(ctx context.Context, portal *bridgev2.Po
 	c.savePortal(ctx, portal)
 }
 
-// markGeneratedNames gives every group room of this login the marker, for
-// rooms made before it existed. It runs at connect.
-func (c *EmailClient) markGeneratedNames(ctx context.Context) {
+// sweepRoomState gives every room of this login the generated-name marker
+// (groups) and the capabilities event, for rooms made before they existed.
+// It runs at connect; each is skipped where the live portal's metadata
+// says the room already has it.
+func (c *EmailClient) sweepRoomState(ctx context.Context) {
 	if c.Main.Bridge == nil || c.Main.Bridge.DB == nil {
 		return
 	}
 	rows, err := c.Main.Bridge.DB.Portal.GetAllWithMXID(ctx)
 	if err != nil {
-		c.UserLogin.Log.Err(err).Msg("Failed to list rooms to mark generated names")
+		c.UserLogin.Log.Err(err).Msg("Failed to list rooms to send their room state")
 		return
 	}
 	for _, row := range rows {
 		if row.Receiver != c.UserLogin.ID {
 			continue
 		}
-		if pm, ok := row.Metadata.(*PortalMetadata); !ok || pm.NameMarked {
+		if _, ok := row.Metadata.(*PortalMetadata); !ok {
 			continue
 		}
-		c.markGeneratedName(ctx, c.loadedPortal(ctx, row))
+		portal := c.loadedPortal(ctx, row)
+		c.markGeneratedName(ctx, portal)
+		c.publishCapabilities(ctx, portal)
 	}
 }
 

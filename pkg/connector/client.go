@@ -160,7 +160,7 @@ func (c *EmailClient) Connect(ctx context.Context) {
 	c.stopLock.Unlock()
 
 	c.pending.restore(runCtx)
-	go c.markGeneratedNames(runCtx)
+	go c.sweepRoomState(runCtx)
 	go c.resyncGhosts(runCtx)
 	go func() {
 		c.resyncGroups(runCtx)
