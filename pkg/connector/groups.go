@@ -223,3 +223,110 @@ func (c *EmailClient) ensureRooms(ctx context.Context) error {
 	c.saveLogin(ctx)
 	return nil
 }
+
+// currentKey is the person a stored person key names now. Keys are written
+// when a room is made; a contact change can then give the address to
+// another card (an owner-rule change, a new VIP, a card created for a
+// bare address), and routing, which keys mail by the address's owner now,
+// would no longer find the room. A card that still owns one of its
+// addresses keeps its key; otherwise its first address's owner takes over.
+func (c *EmailClient) currentKey(key string) string {
+	if id, ok := strings.CutPrefix(key, portalPrefixCard); ok {
+		card := c.dir.card(id)
+		if card == nil {
+			return key
+		}
+		p := fromCard(card)
+		for _, a := range p.Emails {
+			if c.dir.personFor(a, "").Key == key {
+				return key
+			}
+		}
+		if a := p.primary(); a != "" {
+			return c.dir.personFor(a, "").Key
+		}
+		return key
+	}
+	if addr, ok := strings.CutPrefix(key, portalPrefixAddr); ok {
+		return c.dir.personFor(addr, "").Key
+	}
+	return key
+}
+
+// resyncGroups keeps group rooms in step with the contact cards. A room
+// whose people's keys changed is re-recorded under the new set, so mail
+// with the same people still finds it; and a room whose generated name
+// (joinNames of its members) no longer matches gets the new one. A name
+// set by hand, one the room shows that is not the last the bridge set, is
+// left alone. It runs at connect and after each contact change, before
+// group discovery.
+func (c *EmailClient) resyncGroups(ctx context.Context) {
+	if c.Main.Bridge == nil || c.Main.Bridge.DB == nil {
+		return
+	}
+	rows, err := c.Main.Bridge.DB.Portal.GetAllWithMXID(ctx)
+	if err != nil {
+		zerolog.Ctx(ctx).Err(err).Msg("Failed to list group rooms to resync")
+		return
+	}
+	for _, row := range rows {
+		pm, ok := row.Metadata.(*PortalMetadata)
+		if !ok || row.Receiver != c.UserLogin.ID || !(pm.Kind == portalKindGroup || isGroupPortal(row.ID)) {
+			continue
+		}
+		people, err := c.store.groupPeople(ctx, row.ID)
+		if err != nil || len(people) == 0 {
+			people = pm.People
+		}
+		var now []string
+		for _, key := range people {
+			if k := c.currentKey(key); !slices.Contains(now, k) {
+				now = append(now, k)
+			}
+		}
+		slices.Sort(now)
+		before := slices.Sorted(slices.Values(people))
+		moved := !slices.Equal(before, now)
+		if moved {
+			if err = c.store.putGroup(ctx, row.ID, now); err != nil {
+				zerolog.Ctx(ctx).Err(err).Str("portal_id", string(row.ID)).Msg("Failed to record the group's people")
+				continue
+			}
+			zerolog.Ctx(ctx).Info().Str("portal_id", string(row.ID)).Strs("before", before).Strs("now", now).Msg("Group people moved to other contact cards")
+		}
+		info := c.groupInfoFor(ctx, c.loadedPortal(ctx, row), now)
+		if !moved && (info.Name == nil || *info.Name == row.Name) {
+			continue
+		}
+		c.queue(&simplevent.ChatResync{
+			EventMeta: simplevent.EventMeta{Type: bridgev2.RemoteEventChatResync, PortalKey: row.PortalKey},
+			ChatInfo:  info,
+		})
+	}
+}
+
+// groupInfoFor is groupChatInfo for a room that may exist, without the
+// name when the room's name was set by hand.
+func (c *EmailClient) groupInfoFor(ctx context.Context, portal *bridgev2.Portal, people []string) *bridgev2.ChatInfo {
+	info := c.groupChatInfo(people)
+	if portal != nil && c.nameSetByHand(ctx, portal) {
+		info.Name = nil
+	}
+	return info
+}
+
+// nameSetByHand reports a room whose name is not the last one the bridge
+// set (bridgev2 keeps that in portal.Name): someone renamed it in Matrix.
+// A room whose name cannot be read counts as named by hand, so it is never
+// overwritten by mistake.
+func (c *EmailClient) nameSetByHand(ctx context.Context, portal *bridgev2.Portal) bool {
+	if portal.MXID == "" || !portal.NameSet {
+		return false
+	}
+	name, err := c.out.roomName(ctx, portal.MXID)
+	if err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to read the room name; leaving it")
+		return true
+	}
+	return name != portal.Name
+}

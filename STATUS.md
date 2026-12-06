@@ -90,6 +90,13 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   after the owner fix, because profiles were only pushed on room creation
   and new mail. Tested against fakes; not yet run on the box.
 
+- Group resync (`groups.go` `resyncGroups`): at connect and after each
+  contact change, before discovery, each group room's people keys are
+  mapped to the cards that own their addresses now (`currentKey`) and
+  re-recorded, and its generated name rebuilt; a hand-set name (the room's
+  `m.room.name` differs from `portal.Name`, read through the bot) is kept,
+  also on the newly-CC'd resync (`groupInfoFor`). Tested against fakes.
+
 - Send-from picker (`sendhandle.go`): the iMessage send-handle contract
   v1 for fastmail, documented in `docs/design.md` "Client contract".
   Tested against fakes; the provisioning route is not exercised end to end.

@@ -55,6 +55,7 @@ type outbox interface {
 	state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error
 	pin(ctx context.Context, room networkid.PortalKey, target id.EventID, pinned bool) error
 	roomHasContent(ctx context.Context, roomID id.RoomID) (bool, error)
+	roomName(ctx context.Context, roomID id.RoomID) (string, error)
 	deletePortals(ctx context.Context, portals []*database.Portal)
 }
 
@@ -99,6 +100,26 @@ func (o bridgeOutbox) status(ctx context.Context, roomID id.RoomID, row *databas
 		EventType:     event.EventMessage,
 		Sender:        row.SenderMXID,
 	})
+}
+
+// roomName reads a room's m.room.name as the bridge bot sees it.
+func (o bridgeOutbox) roomName(ctx context.Context, roomID id.RoomID) (string, error) {
+	mx, ok := o.br().Matrix.(bridgev2.MatrixConnectorWithArbitraryRoomState)
+	if !ok {
+		return "", errors.New("the Matrix connector cannot read room state")
+	}
+	evt, err := mx.GetStateEvent(ctx, roomID, event.StateRoomName, "")
+	if err != nil {
+		return "", err
+	}
+	if evt == nil {
+		return "", nil
+	}
+	_ = evt.Content.ParseRaw(evt.Type)
+	if c := evt.Content.AsRoomName(); c != nil {
+		return c.Name, nil
+	}
+	return "", nil
 }
 
 func (o bridgeOutbox) download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error) {

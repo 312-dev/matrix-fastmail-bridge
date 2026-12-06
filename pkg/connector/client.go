@@ -163,6 +163,7 @@ func (c *EmailClient) Connect(ctx context.Context) {
 	go c.markGeneratedNames(runCtx)
 	go c.resyncGhosts(runCtx)
 	go func() {
+		c.resyncGroups(runCtx)
 		if err := c.ensureRooms(runCtx); err != nil {
 			c.UserLogin.Log.Err(err).Msg("Failed to create rooms for VIPs and past group threads")
 		}

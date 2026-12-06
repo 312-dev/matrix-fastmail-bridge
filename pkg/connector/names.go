@@ -22,6 +22,7 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 )
 
@@ -80,6 +81,19 @@ func (c *EmailClient) markGeneratedNames(ctx context.Context) {
 		}
 		c.markGeneratedName(ctx, c.loadedPortal(ctx, row))
 	}
+}
+
+// existingPortal is the bridge's copy of a room's portal, or nil when the
+// room does not exist yet.
+func (c *EmailClient) existingPortal(ctx context.Context, key networkid.PortalKey) *bridgev2.Portal {
+	if c.Main.Bridge == nil || c.Main.Bridge.DB == nil {
+		return nil
+	}
+	row, err := c.Main.Bridge.DB.Portal.GetByKey(ctx, key)
+	if err != nil || row == nil {
+		return nil
+	}
+	return c.loadedPortal(ctx, row)
 }
 
 // loadedPortal is the bridge's live copy of a portal row, so a change to its

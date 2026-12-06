@@ -20,6 +20,7 @@ import (
 )
 
 type fakeOutbox struct {
+	roomNames map[string]string
 	mu        sync.Mutex
 	reactions map[id.EventID]id.EventID // reaction -> target
 	statuses  map[id.EventID]string     // event -> "ok" or the error
@@ -76,6 +77,12 @@ func (f *fakeOutbox) deletePortals(ctx context.Context, portals []*database.Port
 	for _, p := range portals {
 		f.deleted = append(f.deleted, string(p.MXID))
 	}
+}
+
+func (f *fakeOutbox) roomName(ctx context.Context, roomID id.RoomID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.roomNames[string(roomID)], nil
 }
 
 func (f *fakeOutbox) download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error) {

@@ -151,7 +151,13 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    The name is built by the bridge, so the room carries the state event
    `dev.macoun.group_name` (state key `""`, content `{"generated": true}`), the marker the
    iMessage bridge sets for names it builds; Seam ranks a user-given name above it. Rooms
-   made before the marker get it at the next start.
+   made before the marker get it at the next start. The built name follows the members:
+   at connect and after each contact change, a group room's people are mapped to the cards
+   that own their addresses now, and the name is rebuilt. A name set by hand (the room shows
+   a name other than the last the bridge set) is never replaced, there or when someone is
+   newly CC'd. Found live 2026-12-06: after Payton's address moved to his own card, his
+   group room kept "Pea" in its name and its people key still named the old card, so new
+   mail with the same people would have routed to a new group room.
    Typing is reply-all with To and CC preserved; a label above the composer shows who it goes
    to. Someone newly CC'd joins with a notice. Replying to one person happens from their own
    chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only

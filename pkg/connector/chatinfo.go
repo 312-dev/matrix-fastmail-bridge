@@ -17,7 +17,7 @@ import (
 func (c *EmailClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
 	meta := portal.Metadata.(*PortalMetadata)
 	if meta.Kind == portalKindGroup || isGroupPortal(portal.ID) {
-		return c.groupChatInfo(meta.People), nil
+		return c.groupInfoFor(ctx, portal, meta.People), nil
 	}
 	p, err := c.portalPerson(ctx, portal.ID, meta)
 	if err != nil {

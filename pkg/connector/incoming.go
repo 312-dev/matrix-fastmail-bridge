@@ -282,7 +282,7 @@ func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, o
 				PortalKey:    key,
 				CreatePortal: true,
 			},
-			ChatInfo:        c.groupChatInfo(r.people),
+			ChatInfo:        c.groupInfoFor(ctx, c.existingPortal(ctx, key), r.people),
 			LatestMessageTS: e.ReceivedAt,
 		})
 	}
@@ -482,6 +482,10 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 		meta.CardState = ch.NewState
 	}
 	c.saveLogin(ctx)
+	if len(changedIDs) > 0 || len(destroyed) > 0 {
+		// Before discovery, so it routes by the group rooms' current people.
+		c.resyncGroups(ctx)
+	}
 	if err = c.ensureRooms(ctx); err != nil {
 		zerolog.Ctx(ctx).Err(err).Msg("Failed to create rooms for VIPs and past group threads")
 	}
@@ -496,16 +500,21 @@ func (c *EmailClient) syncCards(ctx context.Context) error {
 	for _, id := range append(changedIDs, destroyed...) {
 		touched[id] = true
 	}
-	portals, err := c.Main.Bridge.GetAllPortalsWithMXID(ctx)
+	rows, err := c.Main.Bridge.DB.Portal.GetAllWithMXID(ctx)
 	if err != nil {
 		return err
 	}
-	for _, portal := range portals {
-		pm, ok := portal.Metadata.(*PortalMetadata)
+	for _, row := range rows {
+		pm, ok := row.Metadata.(*PortalMetadata)
 		// A note-to-self room follows no card, even the user's own.
-		if !ok || portal.Receiver != c.UserLogin.ID || pm.Kind == portalKindGroup || c.selfAddress(portal.ID) != "" {
+		if !ok || row.Receiver != c.UserLogin.ID || pm.Kind == portalKindGroup || c.selfAddress(row.ID) != "" {
 			continue
 		}
+		portal := c.loadedPortal(ctx, row)
+		if portal == nil {
+			continue
+		}
+		pm = portal.Metadata.(*PortalMetadata)
 		cardID := pm.CardID
 		if cardID == "" {
 			// A bare-address room whose address is now on a card.

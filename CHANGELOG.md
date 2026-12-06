@@ -20,6 +20,10 @@
 * VIP cards that hold only your own addresses get no room.
 * Group discovery spends `max_new_group_rooms` once per change in the people
   with rooms, not once per start, contact sync and reconnect.
+* Group rooms follow contact changes: a member's new name rebuilds the
+  room's generated name, and an address that moves to another card keeps
+  mail with the same people in the same room. Names set by hand are left
+  alone, also when someone is newly CC'd.
 * Group discovery creates one room per thread, so a thread where someone
   was newly CC'd no longer leaves an empty room for its earlier people, and
   it skips mail already bridged into another room.

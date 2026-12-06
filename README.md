@@ -23,7 +23,9 @@ public endpoint is needed.
   you send to that address and nobody else. Mail with nobody
   who has a room stays in Fastmail, untouched. `sync_scope: all` turns the
   automatic VIP rooms off. Group threads with anyone who has a room get
-  their own group room (its built name marked as generated for clients),
+  their own group room (its built name marked as generated for clients,
+  and rebuilt when a member's contact name changes; a name you set by hand
+  stays),
   both as new mail arrives and from recent history
   (`max_new_group_rooms` new ones each time the set of people with rooms
   changes, 25 by default).
