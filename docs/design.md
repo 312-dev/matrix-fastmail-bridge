@@ -169,10 +169,12 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    cannot move or copy it. Found live: most of some VIPs' mail is family or team threads, so
    their own rooms were empty while the group rooms never existed. A pass treats a thread
    as one room, as live mail does: the room its newest email routes to, recorded before any
-   backfill, and it skips mail already in a room. Without this (found after an empty group
-   room appeared live, 2026-12-06), a thread whose people changed partway created a room for
-   each set of people, and whichever backfilled second found the thread taken and stayed
-   empty.
+   backfill, and it skips mail already in a room. Found live 2026-12-06: Payton's address moved
+   from one card to another when the card-owner rule changed (VIP first, then lowest card
+   id), so discovery computed a new set of people for a thread already in a group room and
+   created a second room, whose backfill skipped the mail the first room had claimed and left
+   it empty. The thread rule covers the same failure for a thread whose people changed
+   partway (someone newly CC'd), found while fixing it.
 8. **Subjects (2026-12-05): set on demand.** Matrix has no per-message subject. Shown as a
    bold first line (`**Subject**` / `<strong>`) on the first message of each email thread,
    as macoun-matrix renders iMessage subjects, plus an exact copy in a namespaced custom key
