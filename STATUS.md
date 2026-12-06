@@ -73,7 +73,9 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   between two cards; VIP rooms wait for mail of their own; pictures only in
   the stripped quote are not bridged (`mailbody` `Body.CIDs`); group rooms
   carry `dev.macoun.group_name` `{"generated": true}` (`names.go`), sent to
-  existing rooms at connect.
+  existing rooms at connect. The attached original goes before the text;
+  `clean-empty-rooms` (`cleanup.go`) removes rooms with no non-state event
+  (its homeserver check and deletion are tested against fakes only).
 
 ## Next
 

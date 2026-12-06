@@ -1,8 +1,9 @@
 package connector
 
 // Email to Matrix message (rulings 7, 8, 10, 22). One email is one message
-// of several parts: the cleaned text first, each real attachment below it,
-// and the full original as an .html file last.
+// of several parts: the full original as an .html file first (so the room's
+// newest event, which chat lists preview, is never it), then any notice of
+// newly CC'd people, the cleaned text, and each real attachment below it.
 
 import (
 	"bytes"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"maunium.net/go/mautrix/bridgev2"
@@ -211,7 +213,9 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 		if err != nil {
 			return nil, fmt.Errorf("failed to upload the original email: %w", err)
 		}
-		cm.Parts = append(cm.Parts, &bridgev2.ConvertedMessagePart{
+		// First, so the room's newest event (what chat lists preview) is the
+		// text or an attachment, not the original.
+		cm.Parts = slices.Insert(cm.Parts, 0, &bridgev2.ConvertedMessagePart{
 			ID:   partOriginal,
 			Type: event.EventMessage,
 			Content: &event.MessageEventContent{

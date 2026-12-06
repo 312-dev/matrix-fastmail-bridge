@@ -54,6 +54,8 @@ type outbox interface {
 	download(ctx context.Context, uri id.ContentURIString, file *event.EncryptedFileInfo) ([]byte, error)
 	state(ctx context.Context, roomID id.RoomID, evtType event.Type, content json.RawMessage) error
 	pin(ctx context.Context, room networkid.PortalKey, target id.EventID, pinned bool) error
+	roomHasContent(ctx context.Context, roomID id.RoomID) (bool, error)
+	deletePortals(ctx context.Context, portals []*database.Portal)
 }
 
 type bridgeOutbox struct{ br func() *bridgev2.Bridge }

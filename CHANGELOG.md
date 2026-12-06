@@ -19,6 +19,10 @@
   empty at login.
 * Pictures that appear only in the quoted part of a reply are no longer
   bridged again as attachments.
+* The attached original is sent before the email's text, so chat lists
+  preview the text instead of "Re.html".
+* `clean-empty-rooms [--apply]` lists, then deletes, rooms with nothing
+  but state in them.
 * Group rooms carry `dev.macoun.group_name` (`{"generated": true}`) so
   clients know the bridge built their name; existing rooms get it at the
   next start.

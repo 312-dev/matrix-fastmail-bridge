@@ -118,8 +118,17 @@ func TestConvertAttachments(t *testing.T) {
 	if strings.Join(kinds, " ") != want {
 		t.Errorf("attachments %v, want %s", kinds, want)
 	}
-	if cm.Parts[0].ID != "" {
-		t.Error("the email text comes first, attachments below")
+	textAt, fileAt := -1, -1
+	for i, p := range cm.Parts {
+		switch {
+		case p.ID == "":
+			textAt = i
+		case fileAt < 0 && strings.HasPrefix(string(p.ID), "file:"):
+			fileAt = i
+		}
+	}
+	if textAt < 0 || fileAt < textAt {
+		t.Error("the email text comes before its attachments")
 	}
 }
 
@@ -147,6 +156,26 @@ func TestConvertDropsQuotedInlineImages(t *testing.T) {
 	}
 	if strings.Join(files, " ") != "mine.png" {
 		t.Errorf("attachments %v, want only mine.png", files)
+	}
+}
+
+// The attached original goes first: a room's newest event is what chat
+// lists preview, and that should be the email's text, not "Re.html".
+func TestConvertOriginalBeforeText(t *testing.T) {
+	c, fm := newTestClient(t)
+	fm.blobs["Bpdf"] = []byte("%PDF-1.7")
+	e := htmlEmail("M1", `<p>See attached</p>`)
+	e.Attachments = []jmap.BodyPart{{BlobID: "Bpdf", Type: "application/pdf", Name: "invoice.pdf", Size: 8, Disposition: "attachment"}}
+	cm, err := c.convertEmail(context.Background(), &fakeUploader{}, "!r:example.org", e, convertOpts{joined: []string{personKey("", "carol@example.net")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, p := range cm.Parts {
+		order = append(order, string(p.ID))
+	}
+	if got := strings.Join(order, ","); got != "original,notice,,file:0" {
+		t.Errorf("part order %q, want original,notice,,file:0", got)
 	}
 }
 

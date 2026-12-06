@@ -45,6 +45,20 @@ func (ec *EmailConnector) registerCommands() {
 		}
 	}
 	proc.AddHandlers(
+		&commands.FullHandler{
+			Name:          "clean-empty-rooms",
+			RequiresLogin: true,
+			Help: commands.HelpMeta{Section: helpSectionEmail, Args: "[--apply]",
+				Description: "List your Fastmail rooms that hold nothing but state (no message at all). With --apply, delete them."},
+			Func: func(ce *commands.Event) {
+				apply := strings.TrimSpace(ce.RawArgs) == "--apply"
+				for _, login := range ce.User.GetUserLogins() {
+					if c, ok := login.Client.(*EmailClient); ok {
+						ce.Reply("%s", c.cleanEmptyRooms(ce.Ctx, apply))
+					}
+				}
+			},
+		},
 		portalCmd("send-now", "", "Send the waiting email now instead of at the end of its cooldown.",
 			func(ce *commands.Event, c *EmailClient) { ce.Reply(c.cmdSendNow(ce.Ctx, ce.Portal)) }),
 		portalCmd("cancel", "", "Drop the waiting email without sending it.",

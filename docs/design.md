@@ -95,7 +95,9 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    card id, and the choice never depends on map order. Before this, the owner changed from
    one contact sync to the next, which created group rooms that their own backfill then
    routed elsewhere (empty), and flipped ghost names between the two cards ("Pea" and
-   "Payton Adams").
+   "Payton Adams"). Rooms made empty before this are removed by hand with the
+   `clean-empty-rooms` command (dry run by default, `--apply` deletes), which counts a room
+   as empty only when the homeserver has no non-state event in it.
    **Name (same day):** the bridge is "fastmail": repo and binary
    `matrix-fastmail-bridge`, network id, appservice id and provisioning name `fastmail`,
    ghosts `@fastmail_mailto=3a<address>`, bot `@fastmailbot`, display name "Fastmail".
@@ -133,7 +135,9 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
 7. **Email body (2026-12-05): cleaned, original attached.** Strip quoted history, signature
    and legal footer; keep formatting as Matrix `formatted_body` HTML (links, bold, lists);
    attach the full original as an `.html` file (Seam may render it in a reader). Trimming is
-   heuristic, which is why the original is always attached. Pictures shown only inside the
+   heuristic, which is why the original is always attached. The original is its own
+   `m.file` event sent before the text, so a room's newest event, which chat lists preview,
+   is the text or an attachment (Grayson, same day: other clients keep the file). Pictures shown only inside the
    stripped quote are not bridged as attachments: a Fastmail reply re-embeds the quoted
    message's pictures, which arrived with that message (found live, same day). They stay in
    the original.

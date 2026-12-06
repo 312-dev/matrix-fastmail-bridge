@@ -28,6 +28,10 @@ type fakeOutbox struct {
 	stateLog  []string // "room type content"
 	pins      []string
 	n         int
+	// content says which rooms hold a non-state event; failing rooms error.
+	content map[id.RoomID]bool
+	failing map[id.RoomID]bool
+	deleted []string
 }
 
 func newFakeOutbox() *fakeOutbox {
@@ -56,6 +60,21 @@ func (f *fakeOutbox) status(ctx context.Context, roomID id.RoomID, row *database
 		f.statuses[row.MXID] = err.Error()
 	} else {
 		f.statuses[row.MXID] = "ok"
+	}
+}
+
+func (f *fakeOutbox) roomHasContent(ctx context.Context, roomID id.RoomID) (bool, error) {
+	if f.failing[roomID] {
+		return false, fmt.Errorf("homeserver unreachable")
+	}
+	return f.content[roomID], nil
+}
+
+func (f *fakeOutbox) deletePortals(ctx context.Context, portals []*database.Portal) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range portals {
+		f.deleted = append(f.deleted, string(p.MXID))
 	}
 }
 
@@ -305,6 +324,32 @@ func TestContinuesLatestThread(t *testing.T) {
 }
 
 // A Matrix reply answers that email, to the address it came from.
+// A reply to an email's attached original (sent before its text, without
+// email metadata) still answers that email.
+func TestReplyToEmailWhoseFirstPartIsTheOriginal(t *testing.T) {
+	ctx := context.Background()
+	c, fm, _, portal := outgoingFixture(t)
+	c.Main.Config.SendDelaySeconds = 0
+	e := mkEmail("E1", "T1", "bob@example.net", []string{"me@example.org"}, nil)
+	e.Subject = "Dinner"
+	err := c.Main.Bridge.DB.Message.Insert(ctx, &database.Message{
+		ID: makeMessageID(e.ID), PartID: partOriginal, MXID: "$origE1", Room: portal.PortalKey,
+		SenderID: makeUserID("bob@example.net"), Timestamp: e.ReceivedAt, Metadata: &MessageMetadata{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveIncoming(t, c, portal, e)
+	m := matrixMsg(portal, "yes to dinner")
+	m.ReplyTo, _ = c.Main.Bridge.DB.Message.GetPartByMXID(ctx, "$origE1")
+	if _, err := c.HandleMatrixMessage(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if d := fm.sent[0]; d.Subject != "Re: Dinner" || len(d.InReplyTo) == 0 || d.InReplyTo[0] != "E1@example.com" {
+		t.Errorf("reply %+v", d)
+	}
+}
+
 func TestReplyAnswersThatEmail(t *testing.T) {
 	ctx := context.Background()
 	c, fm, _, portal := outgoingFixture(t)

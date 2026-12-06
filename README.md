@@ -26,7 +26,8 @@ public endpoint is needed.
   (`max_new_group_rooms` new ones each time the set of people with rooms
   changes, 25 by default).
 - **Incoming mail.** Quoted history, signatures and legal footers are
-  removed; the full original is attached as an `.html` file. The first
+  removed; the full original is attached as an `.html` file, sent just
+  before the text so chat lists preview the text. The first
   message of each email thread starts with its subject in bold. Real
   attachments become their own messages; small inline images (logos,
   signature icons, tracking pixels) and pictures that are only in the quoted
@@ -66,6 +67,12 @@ In a chat room, with the command prefix (`!fastmail` by default):
 | `subject <text>` | The next message starts a new thread with this subject. |
 | `send-from [address]` | Chooses the address this chat sends from; lists them without one. |
 | `forward <address or name>` | As a reply to an email: forwards it with its attachments. |
+
+In the management room with the bridge bot:
+
+| Command | Does |
+|---|---|
+| `clean-empty-rooms [--apply]` | Lists your Fastmail rooms that hold nothing but state (asking the homeserver, not the bridge's tables); `--apply` deletes them. For rooms made before rooms waited for mail. |
 
 ## Setup
 
