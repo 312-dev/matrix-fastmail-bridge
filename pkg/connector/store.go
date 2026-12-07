@@ -36,7 +36,7 @@ import (
 //
 // email_group: group rooms by the set of people in them (ruling 9). A room
 // keeps a row for every set it has had, so a thread whose CC list grew still
-// finds it.
+// finds it; its newest row (highest rowid) holds its current people.
 //
 // email_room: the one room each email is bridged into. Routing depends on
 // what rooms and threads exist, so the same email can route differently
@@ -209,12 +209,19 @@ func (s *store) portalForGroup(ctx context.Context, key string) (networkid.Porta
 }
 
 // putGroup records that people (person keys) map to portal. The newest row
-// of a portal holds its current people.
+// of a portal holds its current people, so a set recorded before is
+// deleted and inserted again rather than updated in place, which would
+// keep its old rowid behind newer rows of the same room.
 func (s *store) putGroup(ctx context.Context, portal networkid.PortalID, people []string) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO email_group (login_id, group_key, portal_id, people) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (login_id, group_key) DO UPDATE SET portal_id=excluded.portal_id, people=excluded.people`,
-		s.loginID, groupKey(people), string(portal), strings.Join(people, "\n"))
-	return err
+	key := groupKey(people)
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, `DELETE FROM email_group WHERE login_id=$1 AND group_key=$2`, s.loginID, key); err != nil {
+			return err
+		}
+		_, err := s.db.Exec(ctx, `INSERT INTO email_group (login_id, group_key, portal_id, people) VALUES ($1, $2, $3, $4)`,
+			s.loginID, key, string(portal), strings.Join(people, "\n"))
+		return err
+	})
 }
 
 // groupPeople is the current set of people in a group room.

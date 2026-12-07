@@ -100,6 +100,11 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   re-recorded, and its generated name rebuilt; a hand-set name (the room's
   `m.room.name` differs from `portal.Name`, read through the bot) is kept,
   also on the newly-CC'd resync (`groupInfoFor`). Tested against fakes.
+  Live mail, group names and `GetChatInfo` read stored people the same way
+  (`currentPeople`), and `putGroup` makes the latest write the room's newest
+  row; the six-entry name and "Pea" ghost of 2026-12-06 23:16 replay in
+  `livenames_test.go`, including the repair a restart makes. Not yet run on
+  the box.
 
 - Send-from picker (`sendhandle.go`): the iMessage send-handle contract
   v1 for fastmail, documented in `docs/design.md` "Client contract".

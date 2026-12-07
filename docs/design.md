@@ -174,7 +174,16 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    a name other than the last the bridge set) is never replaced, there or when someone is
    newly CC'd. Found live 2026-12-06: after Payton's address moved to his own card, his
    group room kept "Pea" in its name and its people key still named the old card, so new
-   mail with the same people would have routed to a new group room.
+   mail with the same people would have routed to a new group room. Every path that names
+   a group room or syncs its members' ghosts (the connect and contact-change resync, live
+   mail, discovery, a portal sync through `GetChatInfo`) reads its stored people as the
+   cards that own their addresses now: one entry per person, named after that card, and a
+   card no longer in the contacts is dropped. Found live 2026-12-06 23:16: the resync's
+   corrected people were written over an older row of the room, behind a newer stale one,
+   so the next email read the stale set, added the current cards to it, and named the room
+   "Alice, Emily, Payton, Pea, <Alice's address> and <Taylor's address>" (six entries
+   for four people) and Payton's ghost "Pea"; the newest write now always becomes
+   the room's newest row, and a restart repairs such a room.
    Typing is reply-all with To and CC preserved; a label above the composer shows who it goes
    to. Someone newly CC'd joins with a notice. Replying to one person happens from their own
    chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only
@@ -219,7 +228,8 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    cooldown, which is cancelled. Archiving in Fastmail leaves the chat alone; Seam never
    moves Fastmail folders.
 13. **Names and pictures (2026-12-05): local only.** Name: contact card, else the From
-   display name, else the address; kept in sync. Picture: contact card photo, else initials.
+   display name, else the address; kept in sync. A name that is empty after trimming
+   whitespace counts as none (found live: a card named " " gave a ghost a blank name). Picture: contact card photo, else initials.
    A card-backed ghost is checked at connect and after each contact change and updated
    when its name or picture differs (`resyncGhosts`), so a renamed card or an address that
    moved to another card needs no new mail; only existing ghosts are touched.

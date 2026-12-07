@@ -128,8 +128,11 @@ func (c *EmailClient) personChatInfo(p *person, cardID string) *bridgev2.ChatInf
 }
 
 // groupChatInfo describes a group room (ruling 9): the user and everyone on
-// To and CC, named after them.
+// To and CC, named after them. The stored keys are read as the directory
+// names the people now (currentPeople), so each person appears once, under
+// their address's owning card.
 func (c *EmailClient) groupChatInfo(people []string) *bridgev2.ChatInfo {
+	people = c.currentPeople(people)
 	members := bridgev2.ChatMemberMap{c.GetUserID(): c.selfMember()}
 	var names []string
 	for _, key := range people {
@@ -145,8 +148,7 @@ func (c *EmailClient) groupChatInfo(people []string) *bridgev2.ChatInfo {
 		names = append(names, shortName(p))
 	}
 	slices.Sort(names)
-	sortedPeople := slices.Clone(people)
-	slices.Sort(sortedPeople)
+	sortedPeople := people
 	info := &bridgev2.ChatInfo{
 		Type: ptr.Ptr(database.RoomTypeGroupDM),
 		Name: ptr.Ptr(joinNames(names)),

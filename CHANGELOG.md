@@ -1,5 +1,13 @@
 # Unreleased
 
+* A group room is named with one entry per person, after the contact card
+  that owns their address, also when new mail arrives: a contact change
+  could leave a room named "Alice, Emily, Payton, Pea, ..." with a person
+  twice and their ghost named after an old card. A restart repairs rooms
+  and ghosts left that way.
+* A contact or display name of only spaces is treated as no name, so the
+  person shows as their address instead of a blank name.
+
 * Every new room has its `net.graysons.email.capabilities` and
   identifiers state as soon as it exists, New Chat rooms included.
 * Mail forwarded by addy.io (From rewritten to an alias at one of your

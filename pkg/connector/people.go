@@ -47,7 +47,8 @@ type person struct {
 	// Emails are normalized, most preferred first.
 	Emails []string
 	Phones []string
-	// Name is the card's name, else the display name the mail came with.
+	// Name is the card's name, else the display name the mail came with,
+	// trimmed; "" when neither has one.
 	Name string
 	card *jmap.Card
 }
@@ -154,7 +155,7 @@ func (d *directory) card(id string) *jmap.Card {
 }
 
 func fromCard(card *jmap.Card) *person {
-	p := &person{Key: personKey(card.ID, ""), CardID: card.ID, Name: card.FullName(), card: card}
+	p := &person{Key: personKey(card.ID, ""), CardID: card.ID, Name: strings.TrimSpace(card.FullName()), card: card}
 	for _, a := range card.EmailAddresses() {
 		if n := normalizeAddress(a); n != "" && !containsString(p.Emails, n) {
 			p.Emails = append(p.Emails, n)
@@ -169,9 +170,10 @@ func fromCard(card *jmap.Card) *person {
 }
 
 // personFor is whoever address belongs to. displayName is the name the mail
-// came with, used when there is no card.
+// came with, used when there is no card or the card has no name.
 func (d *directory) personFor(address, displayName string) *person {
 	address = normalizeAddress(address)
+	displayName = strings.TrimSpace(displayName)
 	d.lock.RLock()
 	card := d.cards[d.byAddress[address]]
 	d.lock.RUnlock()
@@ -182,7 +184,7 @@ func (d *directory) personFor(address, displayName string) *person {
 		}
 		return p
 	}
-	return &person{Key: personKey("", address), Emails: []string{address}, Name: strings.TrimSpace(displayName)}
+	return &person{Key: personKey("", address), Emails: []string{address}, Name: displayName}
 }
 
 func (d *directory) personForPhone(tel string) *person {

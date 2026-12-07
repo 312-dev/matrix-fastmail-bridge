@@ -35,11 +35,20 @@ type route struct {
 	joined []string
 	// newPortal: a group room that does not exist yet.
 	newPortal bool
+	// moved: a group room whose stored people name someone by a key that
+	// is no longer theirs (currentPeople), so its people are recorded again.
+	moved bool
 	// replyOnlySender: BCC'd mail, or group mail sent to the sender's room.
 	replyOnlySender bool
 	fromMe          bool
 	// self: a note to self, from the user to only their own addresses.
 	self bool
+}
+
+// groupChanged reports a group room whose people this email changes or
+// re-records, so they are stored and the room is resynced.
+func (r *route) groupChanged() bool {
+	return r.kind == portalKindGroup && (r.newPortal || r.moved || len(r.joined) > 0)
 }
 
 func firstAddress(list []jmap.EmailAddress) string {
@@ -141,11 +150,13 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 		if tp, err := c.store.portalForThread(ctx, e.ThreadID); err != nil {
 			return nil, err
 		} else if isGroupPortal(tp) {
-			current, err := c.store.groupPeople(ctx, tp)
+			stored, err := c.store.groupPeople(ctx, tp)
 			if err != nil {
 				return nil, err
 			}
-			r := &route{portalID: tp, kind: portalKindGroup, people: slices.Clone(current), fromMe: fromMe}
+			current := c.currentPeople(stored)
+			r := &route{portalID: tp, kind: portalKindGroup, people: current, fromMe: fromMe,
+				moved: len(stored) > 0 && !slices.Equal(slices.Sorted(slices.Values(stored)), current)}
 			for _, p := range others {
 				if !slices.Contains(r.people, p.Key) {
 					r.people = append(r.people, p.Key)
@@ -228,7 +239,7 @@ func (c *EmailClient) recordRoute(ctx context.Context, e *jmap.Email, r *route) 
 	if err := c.store.putThread(ctx, e.ThreadID, r.portalID); err != nil {
 		return err
 	}
-	if r.kind == portalKindGroup && (r.newPortal || len(r.joined) > 0) {
+	if r.groupChanged() {
 		return c.store.putGroup(ctx, r.portalID, r.people)
 	}
 	return nil

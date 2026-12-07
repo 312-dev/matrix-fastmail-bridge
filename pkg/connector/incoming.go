@@ -274,7 +274,7 @@ func (c *EmailClient) handleCreated(ctx context.Context, ids []string) error {
 func (c *EmailClient) queueEmail(ctx context.Context, e *jmap.Email, r *route, opts convertOpts, live bool) {
 	from := firstAddress(e.From)
 	key := c.portalKey(r.portalID)
-	if r.kind == portalKindGroup && (r.newPortal || len(r.joined) > 0) {
+	if r.groupChanged() {
 		c.syncGhosts(ctx, c.peopleFromKeys(r.people))
 		c.queue(&simplevent.ChatResync{
 			EventMeta: simplevent.EventMeta{

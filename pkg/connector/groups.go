@@ -253,6 +253,29 @@ func (c *EmailClient) currentKey(key string) string {
 	return key
 }
 
+// currentPeople is a group's stored person keys as the directory names the
+// people now, sorted, one key per person: each key becomes its address's
+// owner (currentKey), so a key for a card that has since lost the address
+// to another card and the key of that card collapse into one, and a card
+// key whose card is gone from the directory, which no longer resolves to
+// an address, is dropped. If every key would be dropped, keys are kept.
+func (c *EmailClient) currentPeople(keys []string) []string {
+	var now []string
+	for _, key := range keys {
+		if id, ok := strings.CutPrefix(key, portalPrefixCard); ok && c.dir.card(id) == nil {
+			continue
+		}
+		if k := c.currentKey(key); !slices.Contains(now, k) {
+			now = append(now, k)
+		}
+	}
+	if len(now) == 0 {
+		now = slices.Clone(keys)
+	}
+	slices.Sort(now)
+	return now
+}
+
 // resyncGroups keeps group rooms in step with the contact cards. A room
 // whose people's keys changed is re-recorded under the new set, so mail
 // with the same people still finds it; and a room whose generated name
@@ -278,13 +301,7 @@ func (c *EmailClient) resyncGroups(ctx context.Context) {
 		if err != nil || len(people) == 0 {
 			people = pm.People
 		}
-		var now []string
-		for _, key := range people {
-			if k := c.currentKey(key); !slices.Contains(now, k) {
-				now = append(now, k)
-			}
-		}
-		slices.Sort(now)
+		now := c.currentPeople(people)
 		before := slices.Sorted(slices.Values(people))
 		moved := !slices.Equal(before, now)
 		if moved {
