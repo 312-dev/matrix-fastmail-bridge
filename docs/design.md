@@ -323,6 +323,19 @@ is the `net.graysons.email.subject` key on a message (ruling 8); `cooldown` is r
 reactions and `net.graysons.email.pending` state. Sent when a room is created and once at
 connect for older rooms; not resent while the content is unchanged.
 
+**Message keys.** Custom keys in the content of the `m.room.message` events made from an
+email (live mail and backfill alike):
+
+| Key | On | Value |
+|---|---|---|
+| `net.graysons.email.subject` | the first message of a thread (ruling 8) | the email's exact subject |
+| `net.graysons.email.original` | the attached original `.html` `m.file` (ruling 7) | `true` |
+| `net.graysons.email.id` | every event of the email: the original, the text, each attachment (or its too-large notice) and a newly-CC'd notice (Grayson, 2026-12-06) | the email's JMAP id, the same on all of them |
+
+`net.graysons.email.id` pairs an original with its text. Events bridged before it was
+added do not carry it and are not edited to add it; for those a client falls back to the
+events' order (the original is sent just before its text).
+
 **New Chat with any address (Grayson, 2026-12-05).** Any valid email address starts a
 Fastmail chat, VIP or not, card or not, through the standard bridgev2 provisioning API
 under the `fastmail` login (the same calls Seam's New Chat makes for other networks):

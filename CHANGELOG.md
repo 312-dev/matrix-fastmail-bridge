@@ -1,5 +1,8 @@
 # Unreleased
 
+* Every Matrix event made from an email carries its JMAP id in
+  `net.graysons.email.id`, so a client can pair the attached original with
+  its text. Events bridged before do not have it.
 * A group room is named with one entry per person, after the contact card
   that owns their address, also when new mail arrives: a contact change
   could leave a room named "Alice, Emily, Payton, Pea, ..." with a person

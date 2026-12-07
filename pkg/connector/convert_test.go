@@ -313,3 +313,49 @@ func TestConvertEmptyEmail(t *testing.T) {
 		}
 	}
 }
+
+// Every event made for one email carries its JMAP email id, so a client can
+// pair the original with its text: here the original, the text and two
+// attachments, then an email that is only an attachment and a newly CC'd
+// notice.
+func TestConvertTagsEveryPartWithEmailID(t *testing.T) {
+	c, fm := newTestClient(t)
+	fm.blobs["Bphoto"] = make([]byte, 200*1024)
+	fm.blobs["Bpdf"] = []byte("%PDF-1.7")
+	e := htmlEmail("M1", `<p>Two files attached</p>`)
+	e.Attachments = []jmap.BodyPart{
+		{BlobID: "Bphoto", Type: "image/jpeg", Name: "beach.jpg", Size: 200 * 1024, Disposition: "attachment"},
+		{BlobID: "Bpdf", Type: "application/pdf", Name: "invoice.pdf", Size: 8, Disposition: "attachment"},
+	}
+	cm, err := c.convertEmail(context.Background(), &fakeUploader{}, "!r:example.org", e, convertOpts{firstInThread: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cm.Parts) != 4 {
+		t.Fatalf("%d parts, want the original, the text and two attachments", len(cm.Parts))
+	}
+	for _, p := range cm.Parts {
+		if got := p.Extra[emailIDKey]; got != "M1" {
+			t.Errorf("part %q has %s %v, want M1", p.ID, emailIDKey, got)
+		}
+	}
+	if partByID(cm, "original").Extra["net.graysons.email.original"] != true || partByID(cm, "").Extra[subjectKey] != "Plans for Thursday" {
+		t.Error("the original and subject keys are gone")
+	}
+
+	only := htmlEmail("M2", "")
+	only.Subject = ""
+	only.Attachments = e.Attachments[1:]
+	cm, err = c.convertEmail(context.Background(), &fakeUploader{}, "!r:example.org", only, convertOpts{joined: []string{personKey("", "carol@example.net")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cm.Parts) != 2 {
+		t.Fatalf("%d parts, want the notice and the attachment", len(cm.Parts))
+	}
+	for _, p := range cm.Parts {
+		if got := p.Extra[emailIDKey]; got != "M2" {
+			t.Errorf("part %q has %s %v, want M2", p.ID, emailIDKey, got)
+		}
+	}
+}

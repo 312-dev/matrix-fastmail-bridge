@@ -32,6 +32,11 @@ import (
 // to start a new thread with that subject (ruling 8).
 const subjectKey = "net.graysons.email.subject"
 
+// emailIDKey carries the JMAP id of the email an event was made from, on
+// every event of that email (the original, the text, each attachment, a
+// newly CC'd notice), so a client can tell which events belong together.
+const emailIDKey = "net.graysons.email.id"
+
 type mailKind int
 
 const (
@@ -254,6 +259,12 @@ func (c *EmailClient) convertEmail(ctx context.Context, up mediaUploader, roomID
 			},
 			Extra: map[string]any{"net.graysons.email.original": true},
 		})
+	}
+	for _, p := range cm.Parts {
+		if p.Extra == nil {
+			p.Extra = map[string]any{}
+		}
+		p.Extra[emailIDKey] = e.ID
 	}
 	return cm, nil
 }

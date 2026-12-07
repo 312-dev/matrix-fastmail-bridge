@@ -26,7 +26,7 @@ Branch `feat/initial`. Design: `docs/design.md`. Build order from the brief:
   thread continuity with newly CC'd people), `convert.go` (cleaned body,
   bold subject plus `net.graysons.email.subject` on the first message of a
   thread, attachment filter, too-large note, original .html, auto-replies as
-  notices), `incoming.go` (EventSource loop with backoff, Email/changes with
+  notices, `net.graysons.email.id` on every event of an email), `incoming.go` (EventSource loop with backoff, Email/changes with
   catch-up by date when the state is too old, bounces marked on the user's
   message, contact card sync).
 
