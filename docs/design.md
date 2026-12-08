@@ -127,8 +127,9 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
      On a message that is no longer waiting they are ordinary reactions (ruling 20). The
      `send-now` and `cancel` commands do the same, and deleting a waiting message takes it
      out of the email (the email is dropped when nothing is left).
-   - On send (timer, 📤 or command), cancel or failure the bot redacts its three reactions;
-     the user's own 📤 or ❌ stays.
+   - On send (timer, 📤 or command), cancel or failure the bot redacts its three reactions,
+     and the user's 📤 or ❌ that did it too (Grayson, 2026-12-08: a spent control left on a
+     sent email reads as a reaction to it).
    - Cancel marks each message's status failed with the reason "Cancelled" and the bot posts
      an `m.notice` "Cancelled. Not sent." with the text in a code block and any file names
      listed below it.

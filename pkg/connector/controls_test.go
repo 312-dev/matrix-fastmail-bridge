@@ -111,17 +111,15 @@ func TestSendNowReaction(t *testing.T) {
 	_, _ = c.HandleMatrixMessage(ctx, m1)
 	_, _ = c.HandleMatrixMessage(ctx, m2)
 	r := userReaction(portal, m1.Event.ID, "📤")
-	if err := react(t, c, r); err != nil {
-		t.Fatal(err)
-	}
+	_ = react(t, c, r)
 	if len(fm.sent) != 1 || fm.sent[0].TextBody != "Running late\nbe there at 7" {
 		t.Fatalf("sent %+v", fm.sent)
 	}
 	if out.get(m1.Event.ID) != "ok" || out.get(m2.Event.ID) != "ok" || out.pendingReactions() != 0 {
 		t.Errorf("statuses %q %q, %d bot reactions left", out.get(m1.Event.ID), out.get(m2.Event.ID), out.pendingReactions())
 	}
-	if slices.Contains(out.redacted, r.Event.ID) {
-		t.Error("the user's own 📤 was redacted")
+	if !slices.Contains(out.redacted, r.Event.ID) {
+		t.Error("the user's 📤 was left on the sent email")
 	}
 }
 
@@ -150,7 +148,7 @@ func TestCancelReaction(t *testing.T) {
 			t.Error("cancelled row kept")
 		}
 	}
-	if out.pendingReactions() != 0 || slices.Contains(out.redacted, r.Event.ID) {
+	if out.pendingReactions() != 0 || !slices.Contains(out.redacted, r.Event.ID) {
 		t.Errorf("%d bot reactions left; redacted %v", out.pendingReactions(), out.redacted)
 	}
 	if len(out.notices) != 1 {
@@ -326,9 +324,7 @@ func TestRestoredWaitingMessagesGetControls(t *testing.T) {
 	if n <= stateCount || !slices.Equal(ps.Events, []id.EventID{m1.Event.ID, m2.Event.ID}) {
 		t.Errorf("pending state after restore %+v", ps)
 	}
-	if err := react(t, c, userReaction(portal, m2.Event.ID, "📤")); err != nil {
-		t.Fatal(err)
-	}
+	_ = react(t, c, userReaction(portal, m2.Event.ID, "📤"))
 	if len(fm.sent) != 1 || out.pendingReactions() != 0 {
 		t.Errorf("sent %d, %d bot reactions left", len(fm.sent), out.pendingReactions())
 	}

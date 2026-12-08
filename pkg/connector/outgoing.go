@@ -45,12 +45,12 @@ var (
 	// the cancel posts its own, with the text that was not sent.
 	errCancelled = bridgev2.WrapErrorInStatus(errors.New("cancelled, not sent")).
 			WithStatus(event.MessageStatusFail).WithMessage("Cancelled").WithIsCertain(true).WithSendNotice(false)
-	// errControlUsed answers a 📤 or ❌ that ended a waiting email whose
-	// rows are gone (cancelled or failed), so the reaction has nothing to
-	// be stored against. Its status is success: the reaction did its job.
+	// errControlUsed answers a 📤 or ❌ that sent or cancelled a waiting
+	// email. The bot redacts the reaction, so nothing is stored for it.
+	// Its status is success: the reaction did its job.
 	errControlUsed = bridgev2.MessageStatus{
 		Status: event.MessageStatusSuccess, IsCertain: true, Step: status.MsgStepRemote,
-		InternalError: errors.New("the reaction ended a waiting email that is no longer stored"),
+		InternalError: errors.New("the reaction sent or cancelled a waiting email and was removed"),
 	}
 )
 
@@ -1078,7 +1078,8 @@ func (c *EmailClient) trashEmail(ctx context.Context, emailID string) error {
 
 // Reactions stay on the Matrix side (ruling 20): accepted, nothing sent.
 // The one exception is 📤 or ❌ on a message of a waiting email (ruling 5a),
-// which sends or cancels that email. bridgev2 drops events from the bridge
+// which sends or cancels that email and is then redacted by the bot, like
+// the bot's own ⏳, 📤 and ❌. bridgev2 drops events from the bridge
 // bot and ghosts before they reach here, so the bot's own 📤 and ❌ do not
 // count.
 func (c *EmailClient) PreHandleMatrixReaction(ctx context.Context, msg *bridgev2.MatrixReaction) (bridgev2.MatrixReactionPreResponse, error) {
@@ -1095,18 +1096,17 @@ func (c *EmailClient) HandleMatrixReaction(ctx context.Context, msg *bridgev2.Ma
 	if !ok {
 		return &database.Reaction{}, nil
 	}
+	reason := "Sent the email now"
 	if key == sendNowReaction {
 		c.pending.sendNow(ctx, room)
 	} else {
 		c.pending.cancel(ctx, room)
+		reason = "Cancelled the email"
 	}
-	// bridgev2 stores the reaction against the row it loaded, which a sent
-	// email has renamed and a cancelled or failed one has deleted.
-	row, err := c.Main.Bridge.DB.Message.GetPartByMXID(ctx, target)
-	if err != nil || row == nil || isPendingMessageID(row.ID) {
-		return nil, errControlUsed
-	}
-	return &database.Reaction{MessageID: row.ID, MessagePartID: row.PartID}, nil
+	// The control is spent, so it goes with the bot's three. bridgev2
+	// ignores the bot's own redaction, so nothing is stored for it either.
+	c.out.redact(ctx, msg.Portal.MXID, msg.Event.ID, reason)
+	return nil, errControlUsed
 }
 
 func (c *EmailClient) HandleMatrixReactionRemove(ctx context.Context, msg *bridgev2.MatrixReactionRemove) error {

@@ -1,5 +1,7 @@
 # Unreleased
 
+* A 📤 or ❌ that sends or cancels a waiting email is removed along with
+  the bot's own, instead of staying on the sent email as a reaction.
 * Every Matrix event made from an email carries its JMAP id in
   `net.graysons.email.id`, so a client can pair the attached original with
   its text. Events bridged before do not have it.

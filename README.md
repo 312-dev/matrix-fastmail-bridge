@@ -47,7 +47,8 @@ public endpoint is needed.
   cooldown (`send_delay_seconds`, 60 by default) and go out together as one
   email. Until then the bridge bot reacts to the newest waiting message with
   ⏳, 📤 and ❌: react 📤 yourself to send it now, ❌ to cancel it (the bot
-  answers "Cancelled. Not sent." with the text). The delivery receipt
+  answers "Cancelled. Not sent." with the text). The bot removes your 📤 or
+  ❌ along with its own once it has acted. The delivery receipt
   arrives when the email is actually sent. Edits and deletes during the
   cooldown change the email. After sending, edits are refused with an error
   notice (or sent as a "Correction:" reply with `send_corrections: true`).
