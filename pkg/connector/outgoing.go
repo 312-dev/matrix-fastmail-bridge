@@ -688,11 +688,14 @@ func (c *EmailClient) sendRows(ctx context.Context, portal *bridgev2.Portal, row
 		usedNextSubject = true
 	}
 	var base *MessageMetadata
+	baseID := ""
 	if replyTo != "" {
-		base = c.emailMeta(ctx, replyTo)
+		if base = c.emailMeta(ctx, replyTo); base != nil {
+			baseID = replyTo
+		}
 	}
 	if base == nil && subject == "" {
-		base = c.latestEmail(ctx, portal)
+		base, baseID = c.latestEmail(ctx, portal)
 	}
 	draft, err := c.composeDraft(ctx, portal, base, subject)
 	if err != nil {
@@ -700,6 +703,9 @@ func (c *EmailClient) sendRows(ctx context.Context, portal *bridgev2.Portal, row
 	}
 	if err = c.fillBody(ctx, draft, parts); err != nil {
 		return err
+	}
+	if draft.InReplyTo != nil && c.quoteReplies() {
+		c.appendQuote(ctx, draft, baseID)
 	}
 	res, err := c.submit(ctx, portal, draft)
 	if err != nil {
@@ -803,18 +809,18 @@ func (c *EmailClient) emailMeta(ctx context.Context, emailID string) *MessageMet
 }
 
 // latestEmail is the newest email in a room, the thread a plain message
-// continues (ruling 5).
-func (c *EmailClient) latestEmail(ctx context.Context, portal *bridgev2.Portal) *MessageMetadata {
+// continues (ruling 5), and its JMAP id.
+func (c *EmailClient) latestEmail(ctx context.Context, portal *bridgev2.Portal) (*MessageMetadata, string) {
 	rows, err := c.Main.Bridge.DB.Message.GetLastNInPortal(ctx, portal.PortalKey, 50)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	for _, row := range rows {
 		if meta, ok := row.Metadata.(*MessageMetadata); ok && meta.MessageID != "" && meta.Pending == nil {
-			return meta
+			return meta, string(row.ID)
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func reSubject(s string) string {

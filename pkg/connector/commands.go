@@ -46,6 +46,17 @@ func (ec *EmailConnector) registerCommands() {
 	}
 	proc.AddHandlers(
 		&commands.FullHandler{
+			Name:          "quote-replies",
+			RequiresLogin: true,
+			Help: commands.HelpMeta{Section: helpSectionEmail, Args: "[on|off]",
+				Description: "Whether the emails you send quote the email they answer, as an email client's Reply does. Without an argument, shows the setting."},
+			Func: func(ce *commands.Event) {
+				if c := loginClient(ce.User); c != nil {
+					ce.Reply("%s", c.cmdQuoteReplies(ce.Ctx, ce.RawArgs))
+				}
+			},
+		},
+		&commands.FullHandler{
 			Name:          "clean-empty-rooms",
 			RequiresLogin: true,
 			Help: commands.HelpMeta{Section: helpSectionEmail, Args: "[--apply]",

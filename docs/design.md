@@ -51,6 +51,7 @@ not email-only ones. Layering:
 | 13 | `remote_avatar_lookup` (Gravatar/BIMI) | off |
 | 16 | `default_notifications` (`all` or `quiet`) | all |
 | 21 | `send_corrections` | off |
+| 5b | `quote_replies` (each account can override it) | on |
 | 22 | `bridge_list_mail` | off |
 
 Deliberately not toggles (a second code path each): 1a address storage, 4 push, 5 threading,
@@ -145,6 +146,17 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    reactions and state work everywhere).
    `pending_reaction: false` leaves out the bot's reactions; 📤 and ❌ from the user still
    work.
+5b. **Reply quoting (Grayson, 2026-12-08): like an email client's Reply.** An email that
+   answers another (a Matrix reply, or a plain message continuing the latest thread) carries
+   that email below the user's text: "On Fri, Dec 4, 2026 at 3:04 PM, Bob <bob@example.net>
+   wrote:", then the whole original, its own quoted history included, as `> ` lines in the
+   text part and a `<blockquote type="cite">` in the HTML part. The original is cleaned to
+   the HTML the bridge posts to Matrix (no scripts, styles or pictures). The time is in the
+   sender's zone from their Date header. A message with a subject starts a thread and quotes
+   nothing; a correction (21) quotes nothing. If Fastmail cannot return the original the
+   reply goes without a quote. On by default (`quote_replies`); each account overrides it
+   with `quote-replies on|off` or `PUT /v3/settings` (Seam's account settings). Incoming
+   replies are unaffected: `strip_quotes` still removes quoted history before Matrix.
 6. **Sending address (2026-12-05): the iMessage send-handle rule.** Per chat: chosen address,
    else the one they last wrote to, else the default Fastmail identity. Candidates are the
    Fastmail identities (incl. aliases). Same state event and provisioning endpoint shape as
@@ -398,6 +410,19 @@ both; Seam keeps a per-bridge contract file (`fastmail_handles_contract.dart`).
 
 The identifiers contract (`docs/identifiers.md`) still carries `send_from` for its own
 clients; both read and write the same per-room choice.
+
+**Account settings (2026-12-08).** `GET /_matrix/provision/v3/settings` (through Seam's
+proxy, `/_matrix/client/unstable/net.graysons.bridge/fastmail/v3/settings`) returns the
+calling user's Fastmail account settings; `PUT` with the fields to change stores them and
+returns the new settings. One field so far:
+
+| Field | Meaning |
+|---|---|
+| `quote_replies` | bool: sent replies quote the email they answer (5b). Defaults to the bridge's `quote_replies` until the account sets it. |
+
+Errors: 400 `M_BAD_JSON` (a `PUT` without `quote_replies` as a bool); 404 `M_NOT_FOUND` (the
+user has no Fastmail login). A client hides its setting when the route answers 404 for an
+older bridge.
 
 ## Open, in order
 

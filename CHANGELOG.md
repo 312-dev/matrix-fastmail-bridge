@@ -1,5 +1,9 @@
 # Unreleased
 
+* A sent reply quotes the email it answers below your text ("On <date>,
+  <name> wrote:" and the original), as an email client's Reply does. On by
+  default (`quote_replies`); each account can turn it off with
+  `quote-replies off` or `PUT /v3/settings`.
 * A 📤 or ❌ that sends or cancels a waiting email is removed along with
   the bot's own, instead of staying on the sent email as a reaction.
 * Every Matrix event made from an email carries its JMAP id in

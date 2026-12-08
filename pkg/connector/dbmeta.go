@@ -35,6 +35,9 @@ type UserLoginMetadata struct {
 	// The set of person rooms the last group discovery pass ran for; a
 	// pass runs again only when it changes.
 	RoomScan string `json:"room_scan,omitempty"`
+	// QuoteReplies overrides the quote_replies setting for this account;
+	// nil follows the bridge's setting.
+	QuoteReplies *bool `json:"quote_replies,omitempty"`
 }
 
 type GhostMetadata struct {

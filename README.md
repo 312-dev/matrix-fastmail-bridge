@@ -52,6 +52,9 @@ public endpoint is needed.
   arrives when the email is actually sent. Edits and deletes during the
   cooldown change the email. After sending, edits are refused with an error
   notice (or sent as a "Correction:" reply with `send_corrections: true`).
+  A reply quotes the email it answers below your text, as an email client's
+  Reply does (`quote_replies`, on by default; `quote-replies off` turns it
+  off for your account).
   Reactions stay on the Matrix side.
 - **Sending address.** Per chat: the address you chose, else the one they
   last wrote to, else your default Fastmail identity.
@@ -81,7 +84,9 @@ In the management room with the bridge bot:
 
 | Command | Does |
 |---|---|
+| `quote-replies [on\|off]` | Whether the emails you send quote the email they answer; shows the setting without an argument. |
 | `clean-empty-rooms [--apply]` | Lists your Fastmail rooms that hold nothing but state (asking the homeserver, not the bridge's tables); `--apply` deletes them. For rooms made before rooms waited for mail. |
+| `clean-alias-mail [--apply]` | Lists mail forwarded by addy.io that was bridged as notes to self; `--apply` removes it from Matrix. |
 
 ## Setup
 

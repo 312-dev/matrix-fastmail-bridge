@@ -76,6 +76,12 @@ default_notifications: all
 # error notice; true sends the new text as a "Correction:" reply.
 send_corrections: false
 
+# Whether an email you send quotes the email it answers below your text
+# ("On <date>, <name> wrote:" and the original in a blockquote), as an email
+# client's Reply does. This is the default; each user can turn it off for
+# their own account (the quote-replies command or PUT /v3/settings).
+quote_replies: true
+
 # Mailing list posts (with a List-Id header) stay in Fastmail unless this is
 # true.
 bridge_list_mail: false

@@ -73,6 +73,7 @@ type Config struct {
 	DefaultNotifications string `yaml:"default_notifications"`
 
 	SendCorrections bool `yaml:"send_corrections"`
+	QuoteReplies    bool `yaml:"quote_replies"`
 	BridgeListMail  bool `yaml:"bridge_list_mail"`
 }
 
@@ -167,6 +168,7 @@ func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Bool, "remote_avatar_lookup")
 	helper.Copy(up.Str, "default_notifications")
 	helper.Copy(up.Bool, "send_corrections")
+	helper.Copy(up.Bool, "quote_replies")
 	helper.Copy(up.Bool, "bridge_list_mail")
 }
 

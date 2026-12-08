@@ -237,8 +237,8 @@ func (c *EmailClient) serveIdentifiers(w http.ResponseWriter, r *http.Request, p
 }
 
 // registerProvisioning adds GET, PUT, POST and DELETE
-// /v3/identifiers/{roomID} and GET and PUT /v3/send_handle/{roomID} to the
-// provisioning API, behind its usual authentication.
+// /v3/identifiers/{roomID}, and GET and PUT /v3/send_handle/{roomID} and
+// /v3/settings, to the provisioning API, behind its usual authentication.
 func (ec *EmailConnector) registerProvisioning() {
 	mp, ok := ec.Bridge.Matrix.(bridgev2.MatrixConnectorWithProvisioning)
 	if !ok {
@@ -274,5 +274,13 @@ func (ec *EmailConnector) registerProvisioning() {
 	}
 	for _, method := range []string{"GET", "PUT"} {
 		prov.GetRouter().HandleFunc(method+" /v3/send_handle/{roomID}", handler((*EmailClient).serveSendHandle))
+		prov.GetRouter().HandleFunc(method+" /v3/settings", func(w http.ResponseWriter, r *http.Request) {
+			c := loginClient(prov.GetUser(r))
+			if c == nil {
+				errSettingsNoLogin.Write(w)
+				return
+			}
+			c.serveSettings(w, r)
+		})
 	}
 }
