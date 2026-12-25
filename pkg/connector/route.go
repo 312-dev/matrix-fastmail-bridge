@@ -9,8 +9,10 @@ package connector
 //   - Mail with several other people (To and CC) goes to the group room for
 //     that set of people, created on first use, when at least one of them
 //     was started. A thread stays in its group room when someone is newly
-//     CC'd; they join with a notice. bridge_group_threads off sends such
-//     mail to the sender's room instead.
+//     CC'd; they join with a notice. Only live mail adds people: history
+//     with someone the thread's room does not have goes by its own people
+//     (routeHistory). bridge_group_threads off sends such mail to the
+//     sender's room instead.
 //   - Mail the user sent only to their own addresses goes to the
 //     note-to-self room of the address it was sent to, if that room was
 //     started from a client.
@@ -88,8 +90,22 @@ func (c *EmailClient) personPortal(ctx context.Context, address string) (network
 	return c.existingPersonPortal(ctx, c.dir.personFor(address, ""))
 }
 
-// routeEmail decides an email's room, or nil when it is not bridged.
+// routeEmail decides a live email's room, or nil when it is not bridged.
 func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, error) {
+	return c.route(ctx, e, true)
+}
+
+// routeHistory is routeEmail for backfill, which adds nobody to a thread's
+// group room. Backfill reads newest first, so a person on an older email
+// who is not in the room was left out of the thread later, not newly CC'd.
+// Such an email goes to the room of the people it was between.
+func (c *EmailClient) routeHistory(ctx context.Context, e *jmap.Email) (*route, error) {
+	return c.route(ctx, e, false)
+}
+
+// route decides an email's room, or nil when it is not bridged. mayJoin
+// lets it add people to the group room its thread is in.
+func (c *EmailClient) route(ctx context.Context, e *jmap.Email, mayJoin bool) (*route, error) {
 	if c.skipMailbox(e) {
 		return nil, nil
 	}
@@ -145,7 +161,8 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 		return senderOnly()
 	}
 
-	// A thread already in a group room stays there.
+	// A thread already in a group room stays there, except history with
+	// someone who is not in it.
 	if e.ThreadID != "" {
 		if tp, err := c.store.portalForThread(ctx, e.ThreadID); err != nil {
 			return nil, err
@@ -163,8 +180,10 @@ func (c *EmailClient) routeEmail(ctx context.Context, e *jmap.Email) (*route, er
 					r.joined = append(r.joined, p.Key)
 				}
 			}
-			slices.Sort(r.people)
-			return r, nil
+			if mayJoin || len(r.joined) == 0 {
+				slices.Sort(r.people)
+				return r, nil
+			}
 		}
 	}
 

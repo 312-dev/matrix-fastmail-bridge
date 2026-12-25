@@ -5,9 +5,10 @@ package connector
 // is waiting on (history.go), and for older ones through its backfill queue
 // (backward from the oldest bridged message). Each page queries the
 // conversation's addresses newest first, outside Trash and Spam, and keeps
-// only the emails that route to this room, so history lands where the same
-// mail would have landed live. A note-to-self room queries only mail from
-// the user to its address.
+// only the emails that route to this room (routeHistory). History lands
+// where the same mail would have landed live, except that it adds nobody to
+// a group room. A note-to-self room queries only mail from the user to its
+// address.
 
 import (
 	"context"
@@ -188,7 +189,7 @@ func (c *EmailClient) FetchMessages(ctx context.Context, params bridgev2.FetchMe
 			if classifyEmail(e) == mailBounce {
 				continue
 			}
-			r, err := c.routeEmail(ctx, e)
+			r, err := c.routeHistory(ctx, e)
 			if err != nil {
 				return nil, err
 			}

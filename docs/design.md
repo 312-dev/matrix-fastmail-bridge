@@ -198,7 +198,11 @@ Deliberately not toggles (a second code path each): 1a address storage, 4 push, 
    for four people) and Payton's ghost "Pea"; the newest write now always becomes
    the room's newest row, and a restart repairs such a room.
    Typing is reply-all with To and CC preserved; a label above the composer shows who it goes
-   to. Someone newly CC'd joins with a notice. Replying to one person happens from their own
+   to. Someone newly CC'd joins with a notice. Only live mail adds people: backfill reads
+   newest first, so someone on an older email of a thread who is not in its room was left
+   out later, and that email goes to the group of the people it was between, if it has a
+   room. Found live 2026-12-25: someone who wrote to three people, and whom the answer left
+   out, was added to a new room for the other two and the user. Replying to one person happens from their own
    chat. BCC'd mail goes to the sender's own chat and replies go only to the sender. Only
    threads including at least one added person are bridged. All plain Matrix (rooms,
    members, notices).
