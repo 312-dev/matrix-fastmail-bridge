@@ -1,5 +1,9 @@
 # Unreleased
 
+* The history of a new group room no longer adds someone to it: a person
+  whom an old thread later left out was taken for one newly CC'd, joined
+  the room, and mail with them landed there too. Rooms already changed
+  this way are not repaired.
 * A sent reply quotes the email it answers below your text ("On <date>,
   <name> wrote:" and the original), as an email client's Reply does. On by
   default (`quote_replies`); each account can turn it off with

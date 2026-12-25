@@ -774,7 +774,8 @@ func (c *EmailClient) portalPersonName(ctx context.Context, portalID networkid.P
 }
 
 // hasOwnMail reports whether any of p's newest backfill.initial_batch
-// emails (within backfill.max_age) routes to portalID, their person room.
+// emails (within backfill.max_age) would be backfilled into portalID, their
+// person room.
 func (c *EmailClient) hasOwnMail(ctx context.Context, p *person, portalID networkid.PortalID) (bool, error) {
 	cfg := c.Main.Config
 	batch := cfg.Backfill.InitialBatch
@@ -799,7 +800,7 @@ func (c *EmailClient) hasOwnMail(ctx context.Context, p *person, portalID networ
 		return false, err
 	}
 	for _, e := range emails {
-		r, err := c.routeEmail(ctx, e)
+		r, err := c.routeHistory(ctx, e)
 		if err != nil {
 			return false, err
 		}
